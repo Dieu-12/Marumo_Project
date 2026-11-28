@@ -7,6 +7,7 @@ import { createMemoryPaymentRepository, createSqlPaymentRepository } from './pay
 import { createMemoryLoyaltyRepository, createSqlLoyaltyRepository } from './loyaltyRepository.js';
 import { createSqlAdminBookingRepository } from './adminBookingRepository.js';
 import { createSqlAdminUserRepository } from './adminUserRepository.js';
+import { createSqlAdminStaffRepository } from './adminStaffRepository.js';
 import { createSqlCinemaRepository } from './cinemaRepository.js';
 
 function toMs(value) {
@@ -65,6 +66,9 @@ export function createMemoryRepository(name) {
     ...createMemoryLoyaltyRepository(bookingRepository),
     name,
     async hasGlobalPermission(_userId, _permission) {
+      return false;
+    },
+    async hasStaffPermission(_userId, _permission, _at) {
       return false;
     },
     async ping() {
@@ -275,6 +279,7 @@ export function createSqlRepository(pool) {
     ...createSqlLoyaltyRepository(pool),
     ...createSqlAdminBookingRepository(pool),
     ...createSqlAdminUserRepository(pool),
+    ...createSqlAdminStaffRepository(pool),
     ...createSqlCinemaRepository(pool),
     async hasGlobalPermission(userId, permission) {
       const result = await pool.request()

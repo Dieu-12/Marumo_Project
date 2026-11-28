@@ -9,6 +9,7 @@ import { createPublicCatalogRouter } from './routes/publicCatalogRoutes.js';
 import { createBookingRouter } from './routes/bookingRoutes.js';
 import { createAdminBookingRouter } from './routes/adminBookingRoutes.js';
 import { createAdminUserRouter } from './routes/adminUserRoutes.js';
+import { createAdminStaffRouter } from './routes/adminStaffRoutes.js';
 import { createPaymentsRouter } from './routes/paymentRoutes.js';
 import { createLoyaltyRouter } from './routes/loyaltyRoutes.js';
 import { HttpError } from './utils/validation.js';
@@ -41,6 +42,7 @@ export async function createApp(options) {
   app.use('/auth', createAuthRouter(repository, authOptions));
   app.use('/admin/bookings', createAdminBookingRouter(repository, authOptions));
   app.use('/admin/users', createAdminUserRouter(repository, authOptions));
+  app.use('/admin/staff', createAdminStaffRouter(repository, authOptions));
   app.use('/admin', createCatalogRouter(repository, authOptions));
   app.use('/catalog', createPublicCatalogRouter(repository, { ...options, sessionTokens: authOptions.sessionTokens }));
   app.use('/bookings', createBookingRouter(repository, authOptions));

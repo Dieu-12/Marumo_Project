@@ -54,7 +54,7 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }) {
-  const { hasPermission, canReadCinemas, canReadMovies, canReadBookings, canReadUsers } = useAdminStore();
+  const { hasPermission, canReadCinemas, canReadMovies, canReadBookings, canReadUsers, canReadManagers } = useAdminStore();
   return (
     <>
       <div
@@ -103,7 +103,7 @@ export function Sidebar({
           {NAV_GROUPS.map((group) => (
             <div key={group.label} className="sidebar-group">
               <div className="sidebar-group-label">{group.label}</div>
-              {group.items.filter((item) => (item.to !== '/cinemas' || canReadCinemas) && (item.to !== '/showtimes' || hasPermission('showtime.create')) && (item.to !== '/movies' || canReadMovies) && (item.to !== '/bookings' || canReadBookings) && (item.to !== '/users' || canReadUsers)).map((item) => {
+              {group.items.filter((item) => (item.to !== '/cinemas' || canReadCinemas) && (item.to !== '/showtimes' || hasPermission('showtime.create')) && (item.to !== '/movies' || canReadMovies) && (item.to !== '/bookings' || canReadBookings) && (item.to !== '/users' || canReadUsers) && (item.to !== '/managers' || canReadManagers)).map((item) => {
                 const Icon = item.icon;
                 return (
                   <NavLink

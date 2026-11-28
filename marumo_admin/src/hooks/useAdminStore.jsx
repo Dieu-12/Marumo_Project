@@ -35,6 +35,8 @@ export function AdminStoreProvider({ children }) {
   const canCreateCinemaBranches = hasPermission('branch.view') && hasPermission('branch.update');
   const canReadUsers = hasPermission('user.view');
   const canUpdateUsers = canReadUsers && hasPermission('user.update');
+  const canReadManagers = hasPermission('staff.view') || (session?.branchAssignments?.some((assignment) => assignment.permissions?.includes('staff.view')) ?? false);
+  const canUpdateManagers = hasPermission('staff.view') && hasPermission('staff.update');
   const canManageCinemaBranch = useCallback((branchId) => {
     return ['branch.view', 'branch.update'].every((permission) => hasPermission(permission) || session?.branchAssignments?.some((assignment) => assignment.branchId === String(branchId) && assignment.permissions?.includes(permission)));
   }, [hasPermission, session]);
@@ -93,7 +95,7 @@ export function AdminStoreProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await adminSessionStore.signIn(email, password);
-    if (!data.globalPermissions?.some((permission) => ['movie.create', 'movie.update', 'showtime.create', 'booking.view', 'branch.view', 'user.view'].includes(permission)) && !data.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view'))) {
+    if (!data.globalPermissions?.some((permission) => ['movie.create', 'movie.update', 'showtime.create', 'booking.view', 'branch.view', 'user.view', 'staff.view'].includes(permission)) && !data.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view') || assignment.permissions?.includes('staff.view'))) {
       const error = new Error('Tài khoản không có quyền truy cập quản trị.');
       error.code = 'PERMISSION_DENIED';
       throw error;
@@ -377,6 +379,8 @@ export function AdminStoreProvider({ children }) {
     canReadBookings,
     canReadUsers,
     canUpdateUsers,
+    canReadManagers,
+    canUpdateManagers,
     expireSession,
     canAccessAdmin,
     canEnterAdmin,

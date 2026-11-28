@@ -64,7 +64,10 @@ const BIGINT_ID = /^[1-9][0-9]*$/;
 const MAX_BIGINT_ID = 9223372036854775807n;
 const BRANCH_STATUSES = new Set(['ACTIVE', 'INACTIVE', 'CLOSED']);
 const USER_STATUSES = new Set(['PENDING', 'ACTIVE', 'DISABLED']);
+const STAFF_ROLES = new Set(['MANAGER', 'STAFF']);
+const STAFF_ASSIGNMENT_STATUSES = new Set(['ACTIVE', 'SUSPENDED', 'REVOKED']);
 const CUSTOMER_FIELDS = ['id', 'name', 'email', 'phone', 'status', 'emailVerifiedAt', 'lockedUntil', 'lastLoginAt', 'createdAt', 'updatedAt'];
+const STAFF_ASSIGNMENT_FIELDS = ['id', 'user', 'branch', 'roleCode', 'status', 'startsAt', 'endsAt', 'assignedAt'];
 const UTC_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
 function parseBranch(value) {
@@ -88,7 +91,7 @@ function parseCinemaOptions(value) {
   return value;
 }
 
-function parseSavedCinema(value, parse) {
+function parseWriteResult(value, parse) {
   try {
     return parse(value);
   } catch (error) {
@@ -109,6 +112,28 @@ function parseCustomer(value) {
     || !parseUtcTimestamp(value.emailVerifiedAt) || !parseUtcTimestamp(value.lockedUntil) || !parseUtcTimestamp(value.lastLoginAt)
     || !parseUtcTimestamp(value.createdAt) || !parseUtcTimestamp(value.updatedAt)) {
     throw new Error('Phản hồi tài khoản khách hàng không hợp lệ. Vui lòng tải lại.');
+  }
+  return value;
+}
+
+function parseStaffOptions(value) {
+  const validRoles = Array.isArray(value?.roles) && value.roles.every((role) => STAFF_ROLES.has(role?.code) && typeof role?.name === 'string');
+  const validBranches = Array.isArray(value?.branches) && value.branches.every((branch) => typeof branch?.id === 'string' && BIGINT_ID.test(branch.id) && typeof branch?.code === 'string' && typeof branch?.name === 'string');
+  if (!validRoles || !validBranches) throw new Error('Danh sách vai trò và chi nhánh không hợp lệ. Vui lòng tải lại.');
+  return value;
+}
+
+function parseAssignment(value) {
+  const validId = typeof value?.id === 'string' && /^[1-9][0-9]{0,18}$/.test(value.id) && BigInt(value.id) <= MAX_BIGINT_ID;
+  const shape = value && typeof value === 'object' && Object.keys(value).every((key) => STAFF_ASSIGNMENT_FIELDS.includes(key)) && STAFF_ASSIGNMENT_FIELDS.every((key) => Object.hasOwn(value, key));
+  const validUser = value?.user && typeof value.user.id === 'string' && BIGINT_ID.test(value.user.id) && typeof value.user.name === 'string'
+    && typeof value.user.email === 'string' && (value.user.phone === null || typeof value.user.phone === 'string');
+  const validBranch = value?.branch && typeof value.branch.id === 'string' && BIGINT_ID.test(value.branch.id)
+    && typeof value.branch.code === 'string' && typeof value.branch.name === 'string';
+  const utcTimestamp = (timestamp) => typeof timestamp === 'string' && UTC_ISO.test(timestamp) && Number.isFinite(new Date(timestamp).getTime());
+  if (!validId || !shape || !validUser || !validBranch || !STAFF_ROLES.has(value.roleCode) || !STAFF_ASSIGNMENT_STATUSES.has(value.status)
+    || !utcTimestamp(value.startsAt) || !utcTimestamp(value.assignedAt) || !parseUtcTimestamp(value.endsAt)) {
+    throw new Error('Phản hồi phân công nhân sự không hợp lệ. Vui lòng tải lại.');
   }
   return value;
 }
@@ -170,14 +195,14 @@ export const adminApi = {
     list: (params = {}) => request(`/admin/branches${queryString(params)}`),
     listAll: async (params = {}, options) => (await listAll('/admin/branches', 'branches', options, params)).map(parseBranch),
     get: async (branchId, options) => parseBranch((await request(`/admin/branches/${encodeURIComponent(branchId)}`, options)).branch),
-    create: async (branch) => parseSavedCinema((await request('/admin/branches', { method: 'POST', body: JSON.stringify(branch) }))?.branch, parseBranch),
-    update: async (branchId, branch) => parseSavedCinema((await request(`/admin/branches/${encodeURIComponent(branchId)}`, { method: 'PATCH', body: JSON.stringify(branch) }))?.branch, parseBranch),
+    create: async (branch) => parseWriteResult((await request('/admin/branches', { method: 'POST', body: JSON.stringify(branch) }))?.branch, parseBranch),
+    update: async (branchId, branch) => parseWriteResult((await request(`/admin/branches/${encodeURIComponent(branchId)}`, { method: 'PATCH', body: JSON.stringify(branch) }))?.branch, parseBranch),
     auditoriums: {
       list: (branchId, params = {}) => request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums${queryString(params)}`),
       listAll: async (branchId, params = {}, options) => (await listAll(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums`, 'auditoriums', options, params)).map(parseAuditorium),
       get: async (branchId, auditoriumId, options) => parseAuditorium((await request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums/${encodeURIComponent(auditoriumId)}`, options)).auditorium),
-      create: async (branchId, auditorium) => parseSavedCinema((await request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums`, { method: 'POST', body: JSON.stringify(auditorium) }))?.auditorium, parseAuditorium),
-      update: async (branchId, auditoriumId, auditorium) => parseSavedCinema((await request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums/${encodeURIComponent(auditoriumId)}`, { method: 'PATCH', body: JSON.stringify(auditorium) }))?.auditorium, parseAuditorium),
+      create: async (branchId, auditorium) => parseWriteResult((await request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums`, { method: 'POST', body: JSON.stringify(auditorium) }))?.auditorium, parseAuditorium),
+      update: async (branchId, auditoriumId, auditorium) => parseWriteResult((await request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums/${encodeURIComponent(auditoriumId)}`, { method: 'PATCH', body: JSON.stringify(auditorium) }))?.auditorium, parseAuditorium),
     },
   },
   bookings: {
@@ -190,7 +215,15 @@ export const adminApi = {
     list: (params = {}, options) => request(`/admin/users${queryString(params)}`, options),
     listAll: async (options) => (await listAll('/admin/users', 'users', options)).map(parseCustomer),
     get: async (userId, options) => parseCustomer((await request(`/admin/users/${encodeURIComponent(userId)}`, options)).user),
-    update: async (userId, status) => parseSavedCinema((await request(`/admin/users/${encodeURIComponent(userId)}`, { method: 'PATCH', body: JSON.stringify({ status }) })).user, parseCustomer),
+    update: async (userId, status) => parseWriteResult((await request(`/admin/users/${encodeURIComponent(userId)}`, { method: 'PATCH', body: JSON.stringify({ status }) })).user, parseCustomer),
+  },
+  staff: {
+    options: async (options) => parseStaffOptions(await request('/admin/staff/options', options)),
+    list: (params = {}, options) => request(`/admin/staff/assignments${queryString(params)}`, options),
+    listAll: async (options) => (await listAll('/admin/staff/assignments', 'assignments', options)).map(parseAssignment),
+    get: async (assignmentId, options) => parseAssignment((await request(`/admin/staff/assignments/${encodeURIComponent(assignmentId)}`, options)).assignment),
+    create: async (assignment) => parseWriteResult((await request('/admin/staff/assignments', { method: 'POST', body: JSON.stringify(assignment) }))?.assignment, parseAssignment),
+    update: async (assignmentId, status) => parseWriteResult((await request(`/admin/staff/assignments/${encodeURIComponent(assignmentId)}`, { method: 'PATCH', body: JSON.stringify({ status }) }))?.assignment, parseAssignment),
   },
 };
 
@@ -211,5 +244,14 @@ export function apiErrorMessage(error) {
   if (error.code === 'USER_NOT_FOUND') return 'Khách hàng không tồn tại hoặc không còn là tài khoản khách hàng.';
   if (error.code === 'USER_STATUS_INVALID') return 'Tài khoản chưa xác thực email chỉ có thể bị vô hiệu hóa, không thể kích hoạt trực tiếp.';
   if (error.code === 'USER_BUSY') return 'Dữ liệu khách hàng đang được cập nhật. Tải lại rồi thử lại.';
+  if (error.code === 'STAFF_USER_NOT_FOUND') return 'Không tìm thấy người dùng với email này.';
+  if (error.code === 'STAFF_USER_NOT_ELIGIBLE') return 'Tài khoản không đủ điều kiện: chỉ nhận tài khoản ACTIVE và không giữ vai trò ADMIN.';
+  if (error.code === 'STAFF_ROLE_CONFLICT') return 'Người dùng đang giữ một vai trò chi nhánh khác còn phân công chưa thu hồi.';
+  if (error.code === 'STAFF_ASSIGNMENT_CONFLICT') return 'Người dùng đã có phân công đang ACTIVE tại chi nhánh này.';
+  if (error.code === 'STAFF_ASSIGNMENT_NOT_FOUND') return 'Phân công không tồn tại hoặc nằm ngoài phạm vi được phép xem.';
+  if (error.code === 'STAFF_ASSIGNMENT_INVALID') return 'Phân công đã thu hồi ở trạng thái chấm dứt, không thể đổi trạng thái.';
+  if (error.code === 'BRANCH_NOT_FOUND') return 'Chi nhánh không tồn tại hoặc nằm ngoài phạm vi được phép xem.';
+  if (error.code === 'BRANCH_INACTIVE') return 'Chi nhánh không còn hoạt động nên không thể tạo phân công.';
+  if (error.code === 'STAFF_BUSY') return 'Dữ liệu nhân sự đang được cập nhật. Tải lại rồi thử lại.';
   return error.message || 'Không thể kết nối máy chủ. Vui lòng thử lại.';
 }
