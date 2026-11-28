@@ -3950,7 +3950,9 @@ INSERT INTO dbo.permissions (permission_code, permission_name, resource, action)
     ('booking.cancel',   N'Hủy đặt vé',         'booking',   'cancel'),
     ('booking.scan',     N'Quét vé check-in',   'booking',   'scan'),
     ('report.view',      N'Xem báo cáo',        'report',    'view'),
-    ('inventory.manage', N'Quản lý kho',        'inventory', 'manage');
+    ('inventory.manage', N'Quản lý kho',        'inventory', 'manage'),
+    ('user.view',        N'Xem khách hàng',     'user',      'view'),
+    ('user.update',      N'Cập nhật khách hàng','user',      'update');
 GO
 
 INSERT INTO dbo.room_types (type_code, type_name, display_order) VALUES

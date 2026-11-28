@@ -33,10 +33,12 @@ export function AdminStoreProvider({ children }) {
   const canReadBookings = hasPermission('booking.view') || (session?.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view')) ?? false);
   const canReadCinemas = hasPermission('branch.view') || (session?.branchAssignments?.some((assignment) => assignment.permissions?.includes('branch.view')) ?? false);
   const canCreateCinemaBranches = hasPermission('branch.view') && hasPermission('branch.update');
+  const canReadUsers = hasPermission('user.view');
+  const canUpdateUsers = canReadUsers && hasPermission('user.update');
   const canManageCinemaBranch = useCallback((branchId) => {
     return ['branch.view', 'branch.update'].every((permission) => hasPermission(permission) || session?.branchAssignments?.some((assignment) => assignment.branchId === String(branchId) && assignment.permissions?.includes(permission)));
   }, [hasPermission, session]);
-  const canAccessAdmin = canReadMovies || canCreateShowtimes || canReadBookings;
+  const canAccessAdmin = canReadMovies || canCreateShowtimes || canReadBookings || canReadUsers;
   const canEnterAdmin = canAccessAdmin || canReadCinemas;
   const adminProfile = session ? {
     ...session.customer,
@@ -47,7 +49,7 @@ export function AdminStoreProvider({ children }) {
   const [movies, setMovies] = useState([]);
   const [showtimes, setShowtimes] = useState([]);
   const [bookings] = useState(initial.bookings);
-  const [users, setUsers] = useState(initial.users);
+  const [users] = useState(initial.users);
   const [managers, setManagers] = useState(initial.managers);
   const [promotions, setPromotions] = useState(initial.promotions);
   const [activities, setActivities] = useState(initial.activities);
@@ -91,7 +93,7 @@ export function AdminStoreProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await adminSessionStore.signIn(email, password);
-    if (!data.globalPermissions?.some((permission) => ['movie.create', 'movie.update', 'showtime.create', 'booking.view', 'branch.view'].includes(permission)) && !data.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view'))) {
+    if (!data.globalPermissions?.some((permission) => ['movie.create', 'movie.update', 'showtime.create', 'booking.view', 'branch.view', 'user.view'].includes(permission)) && !data.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view'))) {
       const error = new Error('Tài khoản không có quyền truy cập quản trị.');
       error.code = 'PERMISSION_DENIED';
       throw error;
@@ -263,19 +265,6 @@ export function AdminStoreProvider({ children }) {
       throw error;
     }
   }, [expireSession, refreshShowtimes, pushToast]);
-  const toggleUserStatus = useCallback(
-    (userId, nextStatus) => {
-      const target = users.find((u) => u.id === userId);
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u))
-      );
-      if (target) {
-        logActivity('user', `Customer account ${nextStatus.toLowerCase()}`, target.name);
-        pushToast(`${target.name} is now ${nextStatus}`);
-      }
-    },
-    [users, logActivity, pushToast]
-  );
 
   const saveManager = useCallback(
     (payload, editingId = null) => {
@@ -386,6 +375,8 @@ export function AdminStoreProvider({ children }) {
     canReadCinemas,
     canCreateCinemaBranches,
     canReadBookings,
+    canReadUsers,
+    canUpdateUsers,
     expireSession,
     canAccessAdmin,
     canEnterAdmin,
@@ -415,7 +406,6 @@ export function AdminStoreProvider({ children }) {
     toggleCinemaStatus,
     saveMovie,
     saveShowtime,
-    toggleUserStatus,
     saveManager,
     toggleManagerStatus,
     savePromotion,

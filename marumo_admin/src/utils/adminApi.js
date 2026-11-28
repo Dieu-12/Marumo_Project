@@ -61,7 +61,11 @@ function queryString(params) {
 }
 
 const BIGINT_ID = /^[1-9][0-9]*$/;
+const MAX_BIGINT_ID = 9223372036854775807n;
 const BRANCH_STATUSES = new Set(['ACTIVE', 'INACTIVE', 'CLOSED']);
+const USER_STATUSES = new Set(['PENDING', 'ACTIVE', 'DISABLED']);
+const CUSTOMER_FIELDS = ['id', 'name', 'email', 'phone', 'status', 'emailVerifiedAt', 'lockedUntil', 'lastLoginAt', 'createdAt', 'updatedAt'];
+const UTC_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
 function parseBranch(value) {
   if (!value || typeof value.id !== 'string' || !BIGINT_ID.test(value.id) || typeof value.code !== 'string' || typeof value.name !== 'string' || !BRANCH_STATUSES.has(value.status)) {
@@ -92,6 +96,21 @@ function parseSavedCinema(value, parse) {
     error.message = 'Chưa xác nhận được kết quả lưu. Kiểm tra dữ liệu máy chủ trước khi gửi lại.';
     throw error;
   }
+}
+
+function parseUtcTimestamp(value) {
+  return value === null || (typeof value === 'string' && UTC_ISO.test(value) && Number.isFinite(new Date(value).getTime()));
+}
+
+function parseCustomer(value) {
+  const validId = typeof value?.id === 'string' && /^[1-9][0-9]{0,18}$/.test(value.id) && BigInt(value.id) <= MAX_BIGINT_ID;
+  const shape = value && typeof value === 'object' && Object.keys(value).every((key) => CUSTOMER_FIELDS.includes(key)) && CUSTOMER_FIELDS.every((key) => Object.hasOwn(value, key));
+  if (!validId || !shape || typeof value.name !== 'string' || typeof value.email !== 'string' || (value.phone !== null && typeof value.phone !== 'string') || !USER_STATUSES.has(value.status)
+    || !parseUtcTimestamp(value.emailVerifiedAt) || !parseUtcTimestamp(value.lockedUntil) || !parseUtcTimestamp(value.lastLoginAt)
+    || !parseUtcTimestamp(value.createdAt) || !parseUtcTimestamp(value.updatedAt)) {
+    throw new Error('Phản hồi tài khoản khách hàng không hợp lệ. Vui lòng tải lại.');
+  }
+  return value;
 }
 
 async function listAll(path, key, options = {}, query = {}) {
@@ -167,6 +186,12 @@ export const adminApi = {
     get: (bookingId, options) => request(`/admin/bookings/${bookingId}`, options),
     cancel: (bookingId, reason) => request(`/admin/bookings/${bookingId}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
   },
+  users: {
+    list: (params = {}, options) => request(`/admin/users${queryString(params)}`, options),
+    listAll: async (options) => (await listAll('/admin/users', 'users', options)).map(parseCustomer),
+    get: async (userId, options) => parseCustomer((await request(`/admin/users/${encodeURIComponent(userId)}`, options)).user),
+    update: async (userId, status) => parseSavedCinema((await request(`/admin/users/${encodeURIComponent(userId)}`, { method: 'PATCH', body: JSON.stringify({ status }) })).user, parseCustomer),
+  },
 };
 
 export function apiErrorMessage(error) {
@@ -183,5 +208,8 @@ export function apiErrorMessage(error) {
   if (error.code === 'MOVIE_VERSION_CONFLICT') return 'Mã phiên bản đã tồn tại trong phim này.';
   if (error.code === 'BOOKING_NOT_CANCELLABLE') return 'Chỉ có thể hủy booking đang chờ thanh toán và chưa được trả tiền. Vui lòng tải lại để xem trạng thái hiện tại.';
   if (error.code === 'BOOKING_NOT_FOUND') return 'Booking không tồn tại hoặc nằm ngoài phạm vi được phép xem.';
+  if (error.code === 'USER_NOT_FOUND') return 'Khách hàng không tồn tại hoặc không còn là tài khoản khách hàng.';
+  if (error.code === 'USER_STATUS_INVALID') return 'Tài khoản chưa xác thực email chỉ có thể bị vô hiệu hóa, không thể kích hoạt trực tiếp.';
+  if (error.code === 'USER_BUSY') return 'Dữ liệu khách hàng đang được cập nhật. Tải lại rồi thử lại.';
   return error.message || 'Không thể kết nối máy chủ. Vui lòng thử lại.';
 }

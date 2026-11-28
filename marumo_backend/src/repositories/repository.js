@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import sql from 'mssql';
+import { HttpError } from '../utils/validation.js';
 import { createMemoryMovieRepository, createSqlMovieRepository } from './catalogRepository.js';
 import { createMemoryBookingRepository, createSqlBookingRepository } from './bookingRepository.js';
 import { createMemoryPaymentRepository, createSqlPaymentRepository } from './paymentRepository.js';
 import { createMemoryLoyaltyRepository, createSqlLoyaltyRepository } from './loyaltyRepository.js';
 import { createSqlAdminBookingRepository } from './adminBookingRepository.js';
+import { createSqlAdminUserRepository } from './adminUserRepository.js';
 import { createSqlCinemaRepository } from './cinemaRepository.js';
 
 function toMs(value) {
@@ -85,10 +87,36 @@ export function createMemoryRepository(name) {
         lockedUntil: null,
         lastLoginAt: null,
         createdAt: at,
+        updatedAt: at,
       };
       customersByEmail.set(email, row);
       nextUserId += 1;
       return snapshot(row);
+    },
+    async listCustomers({ limit, after = null, status = null, q = '' }) {
+      const query = q.toLowerCase();
+      return [...customersByEmail.values()]
+        .sort((a, b) => Number(BigInt(a.id) - BigInt(b.id)))
+        .filter((row) => (after === null || BigInt(row.id) > BigInt(after)) && (status === null || row.status === status)
+          && (!query || row.email.toLowerCase().includes(query) || row.name.toLowerCase().includes(query)))
+        .slice(0, limit)
+        .map(mapMemoryCustomer);
+    },
+    async findCustomerById(userId) {
+      const row = [...customersByEmail.values()].find((entry) => entry.id === userId);
+      return row ? mapMemoryCustomer(row) : null;
+    },
+    async updateCustomerStatus({ userId, status }, at) {
+      const row = [...customersByEmail.values()].find((entry) => entry.id === userId);
+      if (!row) throw new HttpError(404, 'USER_NOT_FOUND', 'Customer not found.');
+      if (row.status !== status) {
+        if (row.status === 'PENDING' && status === 'ACTIVE') {
+          throw new HttpError(409, 'USER_STATUS_INVALID', 'A pending customer must verify the email before activation.');
+        }
+        row.status = status;
+        row.updatedAt = at;
+      }
+      return mapMemoryCustomer(row);
     },
     async lastVerificationAt(userId) {
       const rows = verificationsOf(userId);
@@ -207,6 +235,22 @@ function mapCustomer(row, verification) {
   };
 }
 
+function mapMemoryCustomer(row) {
+  const iso = (value) => value === null || value === undefined ? null : new Date(value).toISOString();
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    phone: null,
+    status: row.status,
+    emailVerifiedAt: iso(row.emailVerifiedAt),
+    lockedUntil: iso(row.lockedUntil),
+    lastLoginAt: iso(row.lastLoginAt),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt ?? row.createdAt),
+  };
+}
+
 export function createSqlRepository(pool) {
   const readCustomer = async (userId) => {
     const request = pool.request();
@@ -230,6 +274,7 @@ export function createSqlRepository(pool) {
     ...createSqlPaymentRepository(pool),
     ...createSqlLoyaltyRepository(pool),
     ...createSqlAdminBookingRepository(pool),
+    ...createSqlAdminUserRepository(pool),
     ...createSqlCinemaRepository(pool),
     async hasGlobalPermission(userId, permission) {
       const result = await pool.request()
