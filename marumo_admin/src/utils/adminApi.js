@@ -60,7 +60,41 @@ function queryString(params) {
   return query.size ? `?${query}` : '';
 }
 
-async function listAll(path, key, options = {}) {
+const BIGINT_ID = /^[1-9][0-9]*$/;
+const BRANCH_STATUSES = new Set(['ACTIVE', 'INACTIVE', 'CLOSED']);
+
+function parseBranch(value) {
+  if (!value || typeof value.id !== 'string' || !BIGINT_ID.test(value.id) || typeof value.code !== 'string' || typeof value.name !== 'string' || !BRANCH_STATUSES.has(value.status)) {
+    throw new Error('Phản hồi chi nhánh không hợp lệ. Vui lòng tải lại.');
+  }
+  return value;
+}
+
+function parseAuditorium(value) {
+  const validFormats = Array.isArray(value?.formatIds) && value.formatIds.every((id) => Number.isSafeInteger(id) && id > 0);
+  if (!value || typeof value.id !== 'string' || !BIGINT_ID.test(value.id) || typeof value.branchId !== 'string' || !BIGINT_ID.test(value.branchId) || typeof value.code !== 'string' || typeof value.name !== 'string' || !Number.isSafeInteger(value.roomTypeId) || value.roomTypeId < 1 || typeof value.isActive !== 'boolean' || !validFormats || !Number.isSafeInteger(value.capacity) || value.capacity < 0) {
+    throw new Error('Phản hồi phòng chiếu không hợp lệ. Vui lòng tải lại.');
+  }
+  return value;
+}
+
+function parseCinemaOptions(value) {
+  const validChoices = (choices) => Array.isArray(choices) && choices.every((choice) => Number.isSafeInteger(choice?.id) && choice.id > 0 && typeof choice.code === 'string' && typeof choice.name === 'string');
+  if (!value || !validChoices(value.roomTypes) || !validChoices(value.formats)) throw new Error('Danh sách loại phòng và định dạng không hợp lệ. Vui lòng tải lại.');
+  return value;
+}
+
+function parseSavedCinema(value, parse) {
+  try {
+    return parse(value);
+  } catch (error) {
+    error.outcomeUnknown = true;
+    error.message = 'Chưa xác nhận được kết quả lưu. Kiểm tra dữ liệu máy chủ trước khi gửi lại.';
+    throw error;
+  }
+}
+
+async function listAll(path, key, options = {}, query = {}) {
   const records = [];
   const cursors = new Set();
   const controller = new AbortController();
@@ -73,7 +107,7 @@ async function listAll(path, key, options = {}) {
   try {
     do {
       if (Date.now() >= deadline) throw serverTimeoutError();
-      const data = await request(`${path}${queryString({ limit: 100, after })}`, { ...options, signal: controller.signal });
+      const data = await request(`${path}${queryString({ ...query, limit: 100, after })}`, { ...options, signal: controller.signal });
       if (!Array.isArray(data?.[key]) || !Object.hasOwn(data, 'nextAfter')) throw new Error('Danh sách máy chủ không hợp lệ.');
       records.push(...data[key]);
       const next = data.nextAfter;
@@ -112,6 +146,21 @@ export const adminApi = {
     listAll: (options) => listAll('/admin/showtimes', 'showtimes', options),
     create: (showtime) => request('/admin/showtimes', { method: 'POST', body: JSON.stringify(showtime) }),
   },
+  branches: {
+    options: async (options) => parseCinemaOptions(await request('/admin/branches/options', options)),
+    list: (params = {}) => request(`/admin/branches${queryString(params)}`),
+    listAll: async (params = {}, options) => (await listAll('/admin/branches', 'branches', options, params)).map(parseBranch),
+    get: async (branchId, options) => parseBranch((await request(`/admin/branches/${encodeURIComponent(branchId)}`, options)).branch),
+    create: async (branch) => parseSavedCinema((await request('/admin/branches', { method: 'POST', body: JSON.stringify(branch) }))?.branch, parseBranch),
+    update: async (branchId, branch) => parseSavedCinema((await request(`/admin/branches/${encodeURIComponent(branchId)}`, { method: 'PATCH', body: JSON.stringify(branch) }))?.branch, parseBranch),
+    auditoriums: {
+      list: (branchId, params = {}) => request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums${queryString(params)}`),
+      listAll: async (branchId, params = {}, options) => (await listAll(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums`, 'auditoriums', options, params)).map(parseAuditorium),
+      get: async (branchId, auditoriumId, options) => parseAuditorium((await request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums/${encodeURIComponent(auditoriumId)}`, options)).auditorium),
+      create: async (branchId, auditorium) => parseSavedCinema((await request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums`, { method: 'POST', body: JSON.stringify(auditorium) }))?.auditorium, parseAuditorium),
+      update: async (branchId, auditoriumId, auditorium) => parseSavedCinema((await request(`/admin/branches/${encodeURIComponent(branchId)}/auditoriums/${encodeURIComponent(auditoriumId)}`, { method: 'PATCH', body: JSON.stringify(auditorium) }))?.auditorium, parseAuditorium),
+    },
+  },
   bookings: {
     options: (options) => request('/admin/bookings/options', options),
     listAll: (options) => listAll('/admin/bookings', 'bookings', options),
@@ -123,6 +172,11 @@ export const adminApi = {
 export function apiErrorMessage(error) {
   if (error.status === 401) return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
   if (error.code === 'PERMISSION_DENIED') return 'Bạn không có quyền thực hiện hành động này.';
+  if (error.code === 'BRANCH_IN_USE') return 'Không thể đổi trạng thái rạp khi còn suất chiếu chưa kết thúc.';
+  if (error.code === 'AUDITORIUM_IN_USE') return 'Không thể tắt phòng khi còn suất chiếu chưa kết thúc.';
+  if (error.code === 'BRANCH_CONFLICT') return 'Mã rạp đã tồn tại.';
+  if (error.code === 'AUDITORIUM_CONFLICT') return 'Mã phòng đã tồn tại trong rạp này.';
+  if (error.code === 'CINEMA_BUSY') return 'Dữ liệu rạp đang được cập nhật. Tải lại rồi thử lại.';
   if (error.code === 'SHOWTIME_CONFLICT') return 'Phòng đã có suất chiếu trùng thời gian, kể cả thời gian chuẩn bị và dọn phòng.';
   if (error.code === 'SHOWTIME_CODE_TAKEN') return 'Mã suất chiếu đã tồn tại.';
   if (error.code === 'MOVIE_CONFLICT') return 'Mã phim hoặc slug đã tồn tại.';

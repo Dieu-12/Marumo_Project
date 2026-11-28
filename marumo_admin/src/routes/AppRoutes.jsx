@@ -33,13 +33,13 @@ function PermissionRoute({ allowed, children }) {
 }
 
 export function AppRoutes() {
-  const { canReadMovies, canReadBookings, canCreateShowtimes, canAccessAdmin } = useAdminStore();
+  const { canReadMovies, canReadBookings, canReadCinemas, canCreateShowtimes, canAccessAdmin } = useAdminStore();
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<AdminLayout />}>
         <Route path="/" element={<PermissionRoute allowed={canAccessAdmin}><DashboardPage /></PermissionRoute>} />
-        <Route path="/cinemas" element={<PermissionRoute allowed={canAccessAdmin}><CinemasPage /></PermissionRoute>} />
+        <Route path="/cinemas" element={<PermissionRoute allowed={canReadCinemas}><CinemasPage /></PermissionRoute>} />
         <Route path="/movies" element={<PermissionRoute allowed={canReadMovies}><MoviesPage /></PermissionRoute>} />
         <Route path="/showtimes" element={<PermissionRoute allowed={canCreateShowtimes}><ShowtimesPage /></PermissionRoute>} />
         <Route path="/bookings" element={<PermissionRoute allowed={canReadBookings}><BookingsPage /></PermissionRoute>} />

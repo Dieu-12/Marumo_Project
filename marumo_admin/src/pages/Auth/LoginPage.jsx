@@ -9,8 +9,8 @@ import './LoginPage.css';
 
 export function LoginPage() {
   const location = useLocation();
-  const { login, logout, canAccessAdmin, canReadMovies, sessionStatus, sessionError, restoreSession } = useAdminStore();
-  const from = location.state?.from || (canReadMovies ? '/movies' : '/bookings');
+  const { login, logout, canEnterAdmin, canReadMovies, canReadCinemas, sessionStatus, sessionError, restoreSession } = useAdminStore();
+  const from = location.state?.from || (canReadMovies ? '/movies' : canReadCinemas ? '/cinemas' : '/bookings');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(location.state?.message || '');
@@ -42,13 +42,13 @@ export function LoginPage() {
     }
   }
 
-  if (sessionStatus === 'authenticated' && canAccessAdmin) return <Navigate to={from} replace />;
+  if (sessionStatus === 'authenticated' && canEnterAdmin) return <Navigate to={from} replace />;
 
   return (
     <div className="login-page">
       <div className="login-container">
         <div className="login-card">
-          <PageHeader title="Đăng nhập Quản trị" subtitle="Đăng nhập bằng tài khoản có quyền quản lý catalog hoặc booking." />
+          <PageHeader title="Đăng nhập Quản trị" subtitle="Đăng nhập bằng tài khoản có quyền quản lý catalog, rạp hoặc booking." />
           {error ? <div className="login-error" role="alert"><AlertCircle size={18} aria-hidden="true" /><span>{error}</span></div> : null}
           {sessionStatus === 'error' ? <div className="login-error" role="alert"><span>{sessionError}</span><Button variant="secondary" onClick={restoreSession}>Kiểm tra phiên</Button></div> : null}
           <form onSubmit={handleSubmit} className="login-form">

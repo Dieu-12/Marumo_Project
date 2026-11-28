@@ -1,6 +1,6 @@
 .cinema-summary-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
   margin-bottom: var(--space-5);
 }
@@ -51,6 +51,95 @@
   color: var(--color-text-primary);
 }
 
+.detail-kv-value svg {
+  vertical-align: -2px;
+}
+
+.cinema-row-name {
+  font-weight: 600;
+}
+
+.cinema-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cinema-rooms-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 24px 0 12px;
+}
+
+.cinema-rooms-header h3 {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--color-text-primary);
+}
+
+.cinema-rooms-header p {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cinema-detail-description {
+  grid-column: 1 / -1;
+}
+
+.cinema-textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.cinema-form-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.cinema-form-error,
+.cinema-inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid #f1c5c2;
+  border-radius: var(--radius-md);
+  background: #fff6f5;
+  color: #9b2c25;
+  font-size: var(--text-sm);
+}
+
+.cinema-format-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.cinema-format-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+}
+
+.cinema-format-option input {
+  accent-color: var(--color-primary);
+}
+
 @media (max-width: 900px) {
   .cinema-summary-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -60,6 +149,15 @@
 @media (max-width: 540px) {
   .cinema-summary-strip,
   .detail-kv-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cinema-rooms-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .cinema-format-options {
     grid-template-columns: 1fr;
   }
 }
