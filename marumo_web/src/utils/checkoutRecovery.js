@@ -12,7 +12,7 @@ function isCreatePayload(payload) {
   if (!Array.isArray(payload.seatIds) || payload.seatIds.length < 1 || payload.seatIds.length > 10
     || !payload.seatIds.every((id) => typeof id === 'string' && ID.test(id))
     || new Set(payload.seatIds).size !== payload.seatIds.length) return false;
-  if (payload.promoCode !== undefined && (typeof payload.promoCode !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(payload.promoCode))) return false;
+  if (payload.promoCode !== undefined && typeof payload.promoCode !== 'string') return false;
   if (payload.items === undefined) return true;
   return Array.isArray(payload.items) && payload.items.length >= 1 && payload.items.length <= 10 && payload.items.every((item) => item && typeof item === 'object'
     && Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 50
@@ -48,6 +48,16 @@ export function saveCheckoutAttempt(userId, attempt) {
 
 export function clearCheckoutAttempt(userId) {
   sessionStorage.removeItem(storageKey(userId));
+}
+
+export function clearCheckoutAttemptForBooking(userId, bookingCode) {
+  if (typeof bookingCode !== 'string' || !BOOKING_CODE.test(bookingCode)) return;
+  try {
+    const attempt = readCheckoutAttempt(userId);
+    if (attempt?.kind === 'payment' && attempt.code === bookingCode) clearCheckoutAttempt(userId);
+  } catch {
+    return;
+  }
 }
 
 export async function recoverCheckoutAttempt(attempt) {

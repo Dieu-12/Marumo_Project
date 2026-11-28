@@ -10,7 +10,7 @@ import {
   formatHoldRemaining,
 } from '../utils/bookingApi.js';
 import { vnpayReturnStore } from '../utils/vnpayReturnStore.js';
-import { clearCheckoutAttempt } from '../utils/checkoutRecovery.js';
+import { clearCheckoutAttemptForBooking } from '../utils/checkoutRecovery.js';
 import { useApp } from '../context/AppContext.jsx';
 import BookingQrSvg from '../components/BookingQrSvg.jsx';
 
@@ -41,9 +41,9 @@ export default function VnpayReturnPage() {
 
   const bindConfirmed = useCallback((node) => {
     if (!node || !user?.id) return undefined;
-    clearCheckoutAttempt(user.id);
+    clearCheckoutAttemptForBooking(user.id, snapshot.outcome?.booking?.code);
     return undefined;
-  }, [user?.id]);
+  }, [user?.id, snapshot.outcome?.booking?.code]);
 
   const outcome = snapshot.outcome;
 
