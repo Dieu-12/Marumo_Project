@@ -400,6 +400,26 @@ export const CINEMA_GALLERIES = {
   ],
 };
 
+const PRESENTATION_GALLERY_BY_CODE = {
+  'MRM-HCM-01': 'marumo-saigon-centre',
+};
+
+const DEFAULT_CINEMA_GALLERY = [
+  {
+    src: '/src/assets/images/cinema-auditorium-1376.webp',
+    label: 'Không gian phòng chiếu',
+    alt: 'Không gian phòng chiếu MARUMO',
+  },
+];
+
+export function getCinemaPresentation(code) {
+  const legacyKey = PRESENTATION_GALLERY_BY_CODE[code];
+  return {
+    image: '/src/assets/images/cinema-auditorium-720.webp',
+    gallery: CINEMA_GALLERIES[legacyKey] ?? DEFAULT_CINEMA_GALLERY,
+  };
+}
+
 const WEEKDAY_LABELS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 const DATE_STRIP_DAYS = 12;
 

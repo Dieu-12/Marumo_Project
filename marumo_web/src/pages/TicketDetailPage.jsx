@@ -313,7 +313,7 @@ export default function TicketDetailPage() {
                 )}
 
                 {booking.branchId && (
-                  <Link to={`/cinemas/${booking.branchId}`} className="btn btn-outline">
+                  <Link to={`/cinemas?branch=${booking.branchId}`} className="btn btn-outline">
                     <MapPin size={16} aria-hidden="true" />
                     <span>Xem thông tin rạp</span>
                   </Link>

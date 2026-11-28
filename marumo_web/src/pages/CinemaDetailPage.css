@@ -291,6 +291,40 @@
   background-color: var(--color-bg-subtle);
 }
 
+.cinema-schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cinema-featured-movie-card {
+  display: grid;
+  flex: 0 0 calc((100% - 72px) / 3.5);
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-white);
+  scroll-snap-align: start;
+}
+
+.cinema-featured-movie-card img {
+  width: 112px;
+  height: 160px;
+  object-fit: cover;
+}
+
+.cinema-featured-movie-card h3 {
+  margin: 0 10px 14px 0;
+  font-size: 1rem;
+}
+
+.cinema-featured-movie-card .btn {
+  margin-bottom: 10px;
+}
+
 .cinema-movies-slider {
   position: relative;
 }
@@ -373,6 +407,10 @@
   .cinema-movies-track .movie-card {
     flex: 0 0 calc((100% - 48px) / 2.4);
   }
+
+  .cinema-featured-movie-card {
+    flex-basis: calc((100% - 24px) / 2);
+  }
 }
 
 @media (max-width: 767px) {
@@ -406,6 +444,10 @@
 
   .cinema-movies-track .movie-card {
     flex: 0 0 68%;
+  }
+
+  .cinema-featured-movie-card {
+    flex-basis: 82%;
   }
 
   .cinema-movies-arrow {

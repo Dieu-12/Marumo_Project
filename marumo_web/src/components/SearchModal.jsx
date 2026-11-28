@@ -1,9 +1,9 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Film, MapPin, Search, X } from 'lucide-react';
-import { CINEMAS } from '../data/cinemaData.js';
 import { filterMovies } from '../utils/bookingLogic.js';
 import { catalogStore } from '../utils/catalogStore.js';
+import { cinemaStore } from '../utils/cinemaStore.js';
 import { useApp } from '../context/AppContext.jsx';
 import './Modals.css';
 
@@ -16,10 +16,17 @@ export default function SearchModal() {
     catalogStore.getSnapshot,
     catalogStore.getSnapshot
   );
+  const cinemaState = useSyncExternalStore(
+    cinemaStore.subscribe,
+    cinemaStore.getSnapshot,
+    cinemaStore.getSnapshot
+  );
+  const branchState = cinemaState.branches;
 
   const bindSearch = useCallback((node) => {
     if (!node) return undefined;
     catalogStore.ensureMovies();
+    cinemaStore.ensureBranches();
     if (!searchModalOpen) return undefined;
     const handleKey = (e) => {
       if (e.key === 'Escape') setSearchModalOpen(false);
@@ -31,10 +38,11 @@ export default function SearchModal() {
   if (!searchModalOpen) return null;
 
   const matchedMovies = filterMovies(catalog.movies, { query }).slice(0, 5);
-  const qLower = query.trim().toLowerCase();
-  const matchedCinemas = CINEMAS.filter((c) => {
+  const qLower = query.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  const matchedCinemas = branchState.branches.filter((branch) => {
     if (!qLower) return true;
-    return `${c.name} ${c.cityLabel} ${c.city} ${c.district}`.toLowerCase().includes(qLower);
+    return `${branch.name} ${branch.city ?? ''} ${branch.address ?? ''} ${branch.addressDetail ?? ''}`
+      .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').includes(qLower);
   }).slice(0, 3);
   const moviesFeedMessage = catalog.moviesStatus === 'error'
     ? (catalog.moviesError || 'Không thể tải danh sách phim.')
@@ -42,6 +50,14 @@ export default function SearchModal() {
       ? 'Đang tải danh sách phim...'
       : '';
   const showMoviesGroup = matchedMovies.length > 0 || Boolean(moviesFeedMessage);
+  const cinemasFeedMessage = branchState.status === 'error'
+    ? (branchState.error || 'Không thể tải danh sách rạp.')
+    : branchState.status === 'idle' || branchState.status === 'loading'
+      ? 'Đang tải danh sách rạp...'
+      : branchState.branches.length === 0
+        ? 'Hiện chưa có rạp đang hoạt động.'
+        : '';
+  const showCinemasGroup = matchedCinemas.length > 0 || Boolean(cinemasFeedMessage);
 
   const goMovie = (slug) => {
     setSearchModalOpen(false);
@@ -99,7 +115,7 @@ export default function SearchModal() {
             />
           </div>
 
-          {!showMoviesGroup && matchedCinemas.length === 0 ? (
+          {!showMoviesGroup && !showCinemasGroup ? (
             <div className="search-empty">
               Không tìm thấy phim hoặc rạp phù hợp với “{query}”.
             </div>
@@ -152,7 +168,7 @@ export default function SearchModal() {
                 </div>
               )}
 
-              {matchedCinemas.length > 0 && (
+              {showCinemasGroup && (
                 <div className="search-results-group">
                   <div className="search-group-label">Rạp chiếu</div>
                   <div className="search-result-list">
@@ -168,12 +184,22 @@ export default function SearchModal() {
                           <span>
                             <div className="search-result-title">{cinema.name}</div>
                             <div className="search-result-sub">
-                              {cinema.district}, {cinema.cityLabel || cinema.city} · {cinema.screens} phòng chiếu
+                              {[cinema.address, cinema.city].filter(Boolean).join(' · ') || 'Thông tin địa chỉ đang cập nhật'}
                             </div>
                           </span>
                         </span>
                       </button>
                     ))}
+                    {matchedCinemas.length === 0 ? (
+                      <div className="search-result-sub" role={branchState.status === 'error' ? 'alert' : 'status'}>
+                        {cinemasFeedMessage}
+                        {branchState.status === 'error' ? (
+                          <button type="button" className="btn btn-outline btn-sm" onClick={() => cinemaStore.reloadBranches()}>
+                            Thử lại
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               )}

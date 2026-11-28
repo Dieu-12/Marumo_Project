@@ -97,6 +97,20 @@ export function toDayLabel(dateId, now = new Date()) {
   return toVietnamWeekday(dateId);
 }
 
+export function buildVietnamDateStrip(totalDays = 12, now = new Date()) {
+  const firstDate = toVietnamDateId(now);
+  return Array.from({ length: totalDays }, (_, offset) => {
+    const id = shiftDateId(firstDate, offset);
+    const dateLabel = toDateLabel(id);
+    return {
+      id,
+      dayName: toDayLabel(id, now),
+      dateLabel,
+      fullLabel: `${toVietnamWeekday(id)}, ${dateLabel}`,
+    };
+  });
+}
+
 export function toReleaseLabel(releaseDate) {
   if (typeof releaseDate !== 'string') return '';
   const match = releaseDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -170,8 +184,12 @@ export function toShowtimeView(dto = {}, now = new Date()) {
     id: dto.id ?? '',
     showtimeCode: dto.showtimeCode ?? '',
     movieId: dto.movieId ?? '',
+    movieTitle: dto.movieTitle ?? '',
+    movieSlug: dto.movieSlug ?? '',
     movieVersionId: dto.movieVersionId ?? '',
+    versionName: dto.versionName ?? '',
     branchId,
+    branchCode: dto.branchCode ?? '',
     branchName,
     branchCity: dto.branchCity ?? '',
     branchAddress: dto.branchAddress ?? '',
@@ -195,7 +213,8 @@ export function toShowtimeView(dto = {}, now = new Date()) {
     endTime: toVietnamTimeLabel(endAt),
     price: Number.isFinite(price) ? price : 0,
     status: dto.status ?? '',
-    bookingEnabled: false,
+    isBookable: dto.isBookable === true,
+    bookingEnabled: dto.isBookable === true,
   };
 }
 

@@ -1,8 +1,8 @@
 import { createContext, useContext, useSyncExternalStore, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CINEMAS } from '../data/cinemaData.js';
 import { createStoredValue } from '../utils/storedValue.js';
 import { authStore } from '../utils/authStore.js';
+import { cinemaStore } from '../utils/cinemaStore.js';
 
 const AppContext = createContext(null);
 
@@ -16,18 +16,18 @@ export function AppProvider({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [stores] = useState(() => ({
-    cinemaStore: createStoredValue(STORAGE_KEYS.CINEMA, () => CINEMAS[0].id),
+    preferredCinemaStore: createStoredValue(STORAGE_KEYS.CINEMA, () => ''),
   }));
-  const { cinemaStore } = stores;
-  const preferredCinemaId = useSyncExternalStore(cinemaStore.subscribe, cinemaStore.getSnapshot, cinemaStore.getSnapshot);
+  const { preferredCinemaStore } = stores;
+  const storedCinemaId = useSyncExternalStore(preferredCinemaStore.subscribe, preferredCinemaStore.getSnapshot, preferredCinemaStore.getSnapshot);
+  const cinemaState = useSyncExternalStore(cinemaStore.subscribe, cinemaStore.getSnapshot, cinemaStore.getSnapshot);
   const auth = useSyncExternalStore(authStore.subscribe, authStore.getSnapshot, authStore.getSnapshot);
   const user = auth.user;
-  const setPreferredCinemaId = cinemaStore.set;
+  const preferredCinema = cinemaState.branches.branches.find((branch) => branch.id === storedCinemaId) || cinemaState.branches.branches[0] || null;
+  const preferredCinemaId = preferredCinema?.id ?? storedCinemaId;
+  const setPreferredCinemaId = preferredCinemaStore.set;
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [trailerMovie, setTrailerMovie] = useState(null);
-
-  const preferredCinema =
-    CINEMAS.find((c) => c.id === preferredCinemaId) || CINEMAS[0];
 
   const openAuthPage = (mode = 'login') => {
     const target = mode === 'register' ? '/dang-ky' : '/dang-nhap';
