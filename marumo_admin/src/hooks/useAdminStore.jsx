@@ -38,11 +38,12 @@ export function AdminStoreProvider({ children }) {
   const canReadManagers = hasPermission('staff.view') || (session?.branchAssignments?.some((assignment) => assignment.permissions?.includes('staff.view')) ?? false);
   const canUpdateManagers = hasPermission('staff.view') && hasPermission('staff.update');
   const canReadPromotions = hasPermission('promotion.view') || (session?.branchAssignments?.some((assignment) => assignment.permissions?.includes('promotion.view')) ?? false);
+  const canReadReports = hasPermission('report.view') || (session?.branchAssignments?.some((assignment) => assignment.permissions?.includes('report.view')) ?? false);
   const canWritePromotions = hasPermission('promotion.view') && hasPermission('promotion.create') && hasPermission('promotion.update');
   const canManageCinemaBranch = useCallback((branchId) => {
     return ['branch.view', 'branch.update'].every((permission) => hasPermission(permission) || session?.branchAssignments?.some((assignment) => assignment.branchId === String(branchId) && assignment.permissions?.includes(permission)));
   }, [hasPermission, session]);
-  const canAccessAdmin = canReadMovies || canCreateShowtimes || canReadBookings || canReadUsers || canReadPromotions;
+  const canAccessAdmin = canReadMovies || canCreateShowtimes || canReadBookings || canReadUsers || canReadPromotions || canReadReports;
   const canEnterAdmin = canAccessAdmin || canReadCinemas;
   const adminProfile = session ? {
     ...session.customer,
@@ -97,7 +98,7 @@ export function AdminStoreProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await adminSessionStore.signIn(email, password);
-    if (!data.globalPermissions?.some((permission) => ['movie.create', 'movie.update', 'showtime.create', 'booking.view', 'branch.view', 'user.view', 'staff.view', 'promotion.view'].includes(permission)) && !data.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view') || assignment.permissions?.includes('staff.view') || assignment.permissions?.includes('promotion.view'))) {
+    if (!data.globalPermissions?.some((permission) => ['movie.create', 'movie.update', 'showtime.create', 'booking.view', 'branch.view', 'user.view', 'staff.view', 'promotion.view', 'report.view'].includes(permission)) && !data.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view') || assignment.permissions?.includes('staff.view') || assignment.permissions?.includes('promotion.view') || assignment.permissions?.includes('report.view'))) {
       const error = new Error('Tài khoản không có quyền truy cập quản trị.');
       error.code = 'PERMISSION_DENIED';
       throw error;
@@ -384,6 +385,7 @@ export function AdminStoreProvider({ children }) {
     canReadManagers,
     canUpdateManagers,
     canReadPromotions,
+    canReadReports,
     canWritePromotions,
     expireSession,
     canAccessAdmin,

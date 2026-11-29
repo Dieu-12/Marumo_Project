@@ -9,6 +9,7 @@ import { createSqlAdminBookingRepository } from './adminBookingRepository.js';
 import { createSqlAdminUserRepository } from './adminUserRepository.js';
 import { createSqlAdminStaffRepository } from './adminStaffRepository.js';
 import { createSqlAdminPromotionRepository, createSqlPublicPromotionRepository } from './adminPromotionRepository.js';
+import { createSqlAdminReportRepository } from './adminReportRepository.js';
 import { createSqlCinemaRepository } from './cinemaRepository.js';
 
 function toMs(value) {
@@ -74,6 +75,39 @@ export function createMemoryRepository(name) {
     },
     async hasPromotionPermission(_userId, permission, _at) {
       return permission === 'promotion.view';
+    },
+    async hasReportPermission(_userId, _at) {
+      return true;
+    },
+    async listReportBranches() {
+      return [];
+    },
+    async readReportSummary({ window, branchId }, at) {
+      return {
+        window,
+        branchId,
+        generatedAt: new Date(at).toISOString(),
+        kpis: {
+          revenue: 0, bookingRevenue: 0, fnbRevenue: 0, bookings: 0, tickets: 0,
+          fnbOrders: 0, pointsEarned: 0, pointsRedeemed: 0, activeBranches: 0,
+        },
+        series: [],
+        statusDistribution: [],
+        branchRevenue: [],
+        activities: [],
+      };
+    },
+    async readReportSales({ window, branchId }, at) {
+      return {
+        period: window,
+        branchId,
+        generatedAt: new Date(at).toISOString(),
+        totals: { revenue: 0, bookings: 0, tickets: 0, avgBooking: 0 },
+        previousTotals: { revenue: 0, bookings: 0, tickets: 0 },
+        series: [],
+        branchRevenue: [],
+        movies: [],
+      };
     },
     async listPublicPromotions() {
       return [];
@@ -301,6 +335,7 @@ export function createSqlRepository(pool) {
     ...createSqlAdminStaffRepository(pool),
     ...createSqlAdminPromotionRepository(pool),
     ...createSqlPublicPromotionRepository(pool),
+    ...createSqlAdminReportRepository(pool),
     ...createSqlCinemaRepository(pool),
     async hasGlobalPermission(userId, permission) {
       const result = await pool.request()

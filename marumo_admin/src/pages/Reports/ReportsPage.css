@@ -47,3 +47,17 @@
     grid-template-columns: 1fr;
   }
 }
+
+.dashboard-state-note {
+  padding: 48px 16px;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+.summary-tile-subline {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}

@@ -167,6 +167,127 @@ function parsePromotion(value) {
   return value;
 }
 
+const REPORT_WINDOWS = new Set(['day', 'week', 'month', 'year']);
+const REPORT_BOOKING_STATUSES = new Set(['PENDING_PAYMENT', 'CONFIRMED', 'EXPIRED', 'CANCELLED']);
+
+function isBigintString(value) {
+  return typeof value === 'string' && BIGINT_ID.test(value) && BigInt(value) <= MAX_BIGINT_ID;
+}
+
+function parseReportAmount(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function parseReportBranchOption(value) {
+  if (!value || typeof value.id !== 'string' || !BIGINT_ID.test(value.id) || typeof value.code !== 'string' || typeof value.name !== 'string' || !value.code || !value.name) {
+    throw new Error('Phản hồi chi nhánh không hợp lệ. Vui lòng tải lại.');
+  }
+  return { id: value.id, code: value.code, name: value.name };
+}
+
+function parseReportSeries(value) {
+  if (!Array.isArray(value)) throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+  return value.map((point) => {
+    if (!point || typeof point.label !== 'string' || !point.label || !parseReportAmount(point.revenue)
+      || !Number.isInteger(point.bookings) || point.bookings < 0 || !Number.isInteger(point.tickets) || point.tickets < 0) {
+      throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+    }
+    return { label: point.label, revenue: point.revenue, bookings: point.bookings, tickets: point.tickets };
+  });
+}
+
+function parseReportBranchRevenue(value) {
+  if (!Array.isArray(value)) throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+  return value.map((row) => {
+    if (!row || !parseReportBranchOption(row.branch) || !parseReportAmount(row.revenue)
+      || !Number.isInteger(row.bookings) || row.bookings < 0) {
+      throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+    }
+    return { branch: row.branch, revenue: row.revenue, bookings: row.bookings };
+  });
+}
+
+function parseReportTotals(value, withAverage) {
+  if (!value || !parseReportAmount(value.revenue) || !Number.isInteger(value.bookings) || value.bookings < 0
+    || !Number.isInteger(value.tickets) || value.tickets < 0
+    || (withAverage && !parseReportAmount(value.avgBooking))) {
+    throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+  }
+  return { revenue: value.revenue, bookings: value.bookings, tickets: value.tickets, ...(withAverage ? { avgBooking: value.avgBooking } : {}) };
+}
+
+function parseReportActivities(value) {
+  if (!Array.isArray(value)) throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+  return value.map((row) => {
+    if (!row || typeof row.actionCode !== 'string' || !row.actionCode || typeof row.entityType !== 'string' || !row.entityType
+      || (row.entityId !== null && typeof row.entityId !== 'string')
+      || (row.actorEmail !== null && typeof row.actorEmail !== 'string')
+      || (row.branchId !== null && !isBigintString(row.branchId))
+      || !(typeof row.createdAt === 'string' && (UTC_ISO.test(row.createdAt) || OFFSET_ISO.test(row.createdAt)))) {
+      throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+    }
+    return { actionCode: row.actionCode, entityType: row.entityType, entityId: row.entityId, actorEmail: row.actorEmail, branchId: row.branchId, createdAt: row.createdAt };
+  });
+}
+
+function parseReportHeader(value, windowField) {
+  if (!value || !REPORT_WINDOWS.has(value[windowField])
+    || (value.branchId !== null && !isBigintString(value.branchId))
+    || !(typeof value.generatedAt === 'string' && (UTC_ISO.test(value.generatedAt) || OFFSET_ISO.test(value.generatedAt)))) {
+    throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+  }
+  return value;
+}
+
+function parseReportSummary(value) {
+  parseReportHeader(value, 'window');
+  const kpis = value.kpis;
+  if (!kpis || !parseReportAmount(kpis.revenue) || !parseReportAmount(kpis.bookingRevenue) || !parseReportAmount(kpis.fnbRevenue)
+    || !Number.isInteger(kpis.bookings) || kpis.bookings < 0 || !Number.isInteger(kpis.tickets) || kpis.tickets < 0
+    || !Number.isInteger(kpis.fnbOrders) || kpis.fnbOrders < 0 || !Number.isInteger(kpis.pointsEarned) || kpis.pointsEarned < 0
+    || !Number.isInteger(kpis.pointsRedeemed) || kpis.pointsRedeemed < 0 || !Number.isInteger(kpis.activeBranches) || kpis.activeBranches < 0) {
+    throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+  }
+  if (!Array.isArray(value.statusDistribution) || value.statusDistribution.some((row) => !row || !REPORT_BOOKING_STATUSES.has(row.status) || !Number.isInteger(row.count) || row.count < 0)) {
+    throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+  }
+  return {
+    window: value.window,
+    branchId: value.branchId,
+    generatedAt: value.generatedAt,
+    kpis,
+    series: parseReportSeries(value.series),
+    statusDistribution: value.statusDistribution,
+    branchRevenue: parseReportBranchRevenue(value.branchRevenue),
+    activities: parseReportActivities(value.activities),
+  };
+}
+
+function parseReportMovies(value) {
+  if (!Array.isArray(value)) throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+  return value.map((row) => {
+    if (!row || !isBigintString(row.id) || typeof row.title !== 'string' || !row.title
+      || (row.genre !== null && typeof row.genre !== 'string')
+      || !Number.isInteger(row.tickets) || row.tickets < 0 || !parseReportAmount(row.gross)) {
+      throw new Error('Phản hồi báo cáo không hợp lệ. Vui lòng tải lại.');
+    }
+    return { id: row.id, title: row.title, genre: row.genre, tickets: row.tickets, gross: row.gross };
+  });
+}
+
+function parseReportSales(value) {
+  parseReportHeader(value, 'period');
+  return {
+    period: value.period,
+    branchId: value.branchId,
+    generatedAt: value.generatedAt,
+    totals: parseReportTotals(value.totals, true),
+    previousTotals: parseReportTotals(value.previousTotals, false),
+    series: parseReportSeries(value.series),
+    branchRevenue: parseReportBranchRevenue(value.branchRevenue),
+    movies: parseReportMovies(value.movies),
+  };
+}
 async function listAll(path, key, options = {}, query = {}) {
   const records = [];
   const cursors = new Set();
@@ -260,6 +381,11 @@ export const adminApi = {
     get: async (promoCodeId, options) => parsePromotion((await request(`/admin/promotions/${encodeURIComponent(promoCodeId)}`, options)).promotion),
     create: async (promotion) => parseWriteResult((await request('/admin/promotions', { method: 'POST', body: JSON.stringify(promotion) }))?.promotion, parsePromotion),
     update: async (promoCodeId, promotion) => parseWriteResult((await request(`/admin/promotions/${encodeURIComponent(promoCodeId)}`, { method: 'PATCH', body: JSON.stringify(promotion) }))?.promotion, parsePromotion),
+  },
+  reports: {
+    options: async (options) => (await request('/admin/reports/options', options)).branches.map(parseReportBranchOption),
+    summary: async (params, options) => parseReportSummary(await request(`/admin/reports/summary${queryString(params)}`, options)),
+    sales: async (params, options) => parseReportSales(await request(`/admin/reports/sales${queryString(params)}`, options)),
   },
 };
 
