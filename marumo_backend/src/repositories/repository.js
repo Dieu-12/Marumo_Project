@@ -9,6 +9,7 @@ import { createSqlAdminBookingRepository } from './adminBookingRepository.js';
 import { createSqlAdminUserRepository } from './adminUserRepository.js';
 import { createSqlAdminStaffRepository } from './adminStaffRepository.js';
 import { createSqlAdminPromotionRepository, createSqlPublicPromotionRepository } from './adminPromotionRepository.js';
+import { createSqlAdminSettingsRepository } from './adminSettingsRepository.js';
 import { createSqlCinemaRepository } from './cinemaRepository.js';
 
 function toMs(value) {
@@ -88,6 +89,23 @@ export function createMemoryRepository(name) {
       throw new HttpError(403, 'PERMISSION_DENIED', 'You do not have permission for this action.');
     },
     async updatePromotion() {
+      throw new HttpError(403, 'PERMISSION_DENIED', 'You do not have permission for this action.');
+    },
+    async listAdminSettingBranches() {
+      return [];
+    },
+    async readAdminSettings({ branchId = null }) {
+      const generatedAt = new Date().toISOString();
+      return {
+        branchId,
+        settings: [
+          { key: 'BOOKING_HOLD_MINUTES', value: 10, valueType: 'INTEGER', source: 'SYSTEM', updatedAt: generatedAt },
+          { key: 'LOYALTY_EARN_VND_PER_POINT', value: 10000, valueType: 'INTEGER', source: 'SYSTEM', updatedAt: generatedAt },
+          { key: 'LOYALTY_REDEEM_VND_PER_POINT', value: 1000, valueType: 'INTEGER', source: 'SYSTEM', updatedAt: generatedAt },
+        ],
+      };
+    },
+    async updateAdminSettings() {
       throw new HttpError(403, 'PERMISSION_DENIED', 'You do not have permission for this action.');
     },
     async ping() {
@@ -301,6 +319,7 @@ export function createSqlRepository(pool) {
     ...createSqlAdminStaffRepository(pool),
     ...createSqlAdminPromotionRepository(pool),
     ...createSqlPublicPromotionRepository(pool),
+    ...createSqlAdminSettingsRepository(pool),
     ...createSqlCinemaRepository(pool),
     async hasGlobalPermission(userId, permission) {
       const result = await pool.request()

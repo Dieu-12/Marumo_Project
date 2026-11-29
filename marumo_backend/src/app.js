@@ -11,6 +11,7 @@ import { createAdminBookingRouter } from './routes/adminBookingRoutes.js';
 import { createAdminUserRouter } from './routes/adminUserRoutes.js';
 import { createAdminStaffRouter } from './routes/adminStaffRoutes.js';
 import { createAdminPromotionRouter } from './routes/adminPromotionRoutes.js';
+import { createAdminSettingsRouter } from './routes/adminSettingsRoutes.js';
 import { createPaymentsRouter } from './routes/paymentRoutes.js';
 import { createLoyaltyRouter } from './routes/loyaltyRoutes.js';
 import { HttpError } from './utils/validation.js';
@@ -45,6 +46,7 @@ export async function createApp(options) {
   app.use('/admin/users', createAdminUserRouter(repository, authOptions));
   app.use('/admin/staff', createAdminStaffRouter(repository, authOptions));
   app.use('/admin/promotions', createAdminPromotionRouter(repository, authOptions));
+  app.use('/admin/settings', createAdminSettingsRouter(repository, authOptions));
   app.use('/admin', createCatalogRouter(repository, authOptions));
   app.use('/catalog', createPublicCatalogRouter(repository, { ...options, sessionTokens: authOptions.sessionTokens }));
   app.use('/bookings', createBookingRouter(repository, authOptions));

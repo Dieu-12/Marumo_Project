@@ -538,7 +538,13 @@ export function createSqlBookingRepository(pool) {
       if (seats.length !== seatIds.length) throw invalid('seatIds reference seats that do not belong to this showtime.');
       const takenSeats = seats.filter((seat) => seat.status !== 'AVAILABLE').map((seat) => seat.code);
       if (takenSeats.length > 0) throw seatUnavailable(takenSeats);
-      const holdMinutes = Number((await run().query(`SELECT setting_value FROM dbo.system_settings WHERE setting_key = 'BOOKING_HOLD_MINUTES';`)).recordset[0]?.setting_value);
+      const holdMinutes = Number((await run()
+        .input('branchId', sql.BigInt, showtime.branchId)
+        .query(`SELECT CASE WHEN bs.branch_setting_id IS NULL THEN TRY_CONVERT(INT, ss.setting_value)
+            ELSE TRY_CONVERT(INT, bs.setting_value) END AS holdMinutes
+          FROM dbo.system_settings ss
+          LEFT JOIN dbo.branch_settings bs ON bs.branch_id = @branchId AND bs.setting_key = ss.setting_key
+          WHERE ss.setting_key = 'BOOKING_HOLD_MINUTES' AND ss.value_type = 'INTEGER';`)).recordset[0]?.holdMinutes);
       if (!Number.isInteger(holdMinutes) || holdMinutes < 1 || holdMinutes > MAX_HOLD_MINUTES) {
         throw new Error('BOOKING_HOLD_MINUTES setting is invalid.');
       }

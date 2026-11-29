@@ -1,289 +1,296 @@
-import { useState } from 'react';
-import { RotateCcw, Save } from 'lucide-react';
-import { INITIAL_SETTINGS } from '../../data/mockData.js';
+import { useCallback, useRef, useState } from 'react';
+import { Loader2, RotateCcw, Save } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
-import { validateSettingsForm } from '../../utils/validators.js';
+import { adminApi, apiErrorMessage } from '../../utils/adminApi.js';
 import { Button } from '../../components/common/Button.jsx';
 import { PageHeader } from '../../components/common/PageHeader.jsx';
 import './SettingsPage.css';
 
-export function SettingsPage() {
-  const { settings, saveSettings, pushToast } = useAdminStore();
-  const [formValues, setFormValues] = useState({
-    ...settings,
-    taxRate: String(settings.taxRate),
-    convenienceFee: String(settings.convenienceFee),
-    seatHoldMinutes: String(settings.seatHoldMinutes),
-    maxTicketsPerOrder: String(settings.maxTicketsPerOrder),
-    lowOccupancyThreshold: String(settings.lowOccupancyThreshold),
+const SETTING_FIELDS = [
+  {
+    key: 'BOOKING_HOLD_MINUTES',
+    label: 'Seat hold duration',
+    description: 'Minutes before an unpaid booking releases its seats. Changes apply to new bookings.',
+    minimum: 1,
+    maximum: 120,
+  },
+  {
+    key: 'LOYALTY_EARN_VND_PER_POINT',
+    label: 'VND spent to earn one Marumo Point',
+    description: 'The conversion rate used for future point earnings. Historical points do not change.',
+    minimum: 1,
+    maximum: 2147483647,
+  },
+  {
+    key: 'LOYALTY_REDEEM_VND_PER_POINT',
+    label: 'VND paid by one Marumo Point',
+    description: 'The conversion rate used for future point redemptions. Historical payments do not change.',
+    minimum: 1,
+    maximum: 2147483647,
+  },
+];
+
+const READY_WRITE = { phase: 'ready', snapshot: null };
+
+function valuesFromSettings(settings) {
+  return Object.fromEntries(settings.map((setting) => [setting.key, String(setting.value)]));
+}
+
+function settingByKey(settings, key) {
+  return settings?.find((setting) => setting.key === key) ?? null;
+}
+
+function matchesSettings(response, snapshot) {
+  return response.branchId === snapshot.branchId && Object.entries(snapshot.settings).every(([key, value]) => {
+    const setting = settingByKey(response.settings, key);
+    if (value === null) return setting?.source === 'SYSTEM';
+    return setting?.value === value && (snapshot.branchId === null || setting.source === 'BRANCH');
   });
-  const [errors, setErrors] = useState({});
+}
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const candidate = {
-      ...formValues,
-      taxRate: Number(formValues.taxRate),
-      convenienceFee: Number(formValues.convenienceFee),
-      seatHoldMinutes: Number(formValues.seatHoldMinutes),
-      maxTicketsPerOrder: Number(formValues.maxTicketsPerOrder),
-      lowOccupancyThreshold: Number(formValues.lowOccupancyThreshold),
-    };
-    const result = validateSettingsForm(candidate);
-    if (!result.valid) {
-      setErrors(result.errors);
-      return;
+export function SettingsPage() {
+  const { canUpdateSettings, pushToast } = useAdminStore();
+  const [branches, setBranches] = useState([]);
+  const [branchId, setBranchId] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [formValues, setFormValues] = useState({});
+  const [loading, setLoading] = useState(false);
+  const [writeState, setWriteState] = useState(READY_WRITE);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const loadRef = useRef(false);
+  const loadSequence = useRef(0);
+  const controllerRef = useRef(null);
+  const saving = writeState.phase === 'saving';
+  const checking = writeState.phase === 'checking';
+  const writeLocked = writeState.phase !== 'ready';
+
+  const applySettings = useCallback((response) => {
+    setBranchId(response.branchId);
+    setSettings(response.settings);
+    setFormValues(valuesFromSettings(response.settings));
+  }, []);
+
+  const loadSettings = useCallback(async (nextBranchId, fallbackBranchId) => {
+    const sequence = loadSequence.current + 1;
+    loadSequence.current = sequence;
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setLoading(true);
+    setLoadError('');
+    setSaveError('');
+    try {
+      const [options, response] = await Promise.all([
+        adminApi.settings.options({ signal: controller.signal }),
+        adminApi.settings.get(nextBranchId, { signal: controller.signal }),
+      ]);
+      if (sequence !== loadSequence.current) return;
+      setBranches(options.branches);
+      applySettings(response);
+    } catch (error) {
+      if (sequence !== loadSequence.current) return;
+      setBranchId(fallbackBranchId);
+      setLoadError(apiErrorMessage(error));
+    } finally {
+      if (sequence === loadSequence.current) setLoading(false);
     }
-    setErrors({});
-    saveSettings(candidate);
+  }, [applySettings]);
+
+  const pageRef = useCallback((node) => {
+    if (node && !loadRef.current) {
+      loadRef.current = true;
+      void loadSettings(null, null);
+    }
+    if (!node) {
+      loadRef.current = false;
+      loadSequence.current += 1;
+      controllerRef.current?.abort();
+    }
+  }, [loadSettings]);
+
+  const handleScopeChange = (event) => {
+    if (loading || writeLocked) return;
+    const previousBranchId = branchId;
+    const nextBranchId = event.target.value || null;
+    setBranchId(nextBranchId);
+    void loadSettings(nextBranchId, previousBranchId);
   };
 
-  const handleReset = () => {
-    setFormValues({
-      ...INITIAL_SETTINGS,
-      taxRate: String(INITIAL_SETTINGS.taxRate),
-      convenienceFee: String(INITIAL_SETTINGS.convenienceFee),
-      seatHoldMinutes: String(INITIAL_SETTINGS.seatHoldMinutes),
-      maxTicketsPerOrder: String(INITIAL_SETTINGS.maxTicketsPerOrder),
-      lowOccupancyThreshold: String(INITIAL_SETTINGS.lowOccupancyThreshold),
-    });
-    setErrors({});
-    saveSettings(INITIAL_SETTINGS);
-    pushToast('Restored default system settings');
+  const handleValueChange = (key, value) => {
+    setFormValues((previous) => ({ ...previous, [key]: value }));
+    setSaveError('');
   };
+
+  const parseFormValues = (keys) => {
+    const parsed = {};
+    for (const key of keys) {
+      const definition = SETTING_FIELDS.find((field) => field.key === key);
+      const rawValue = formValues[key];
+      if (!definition || typeof rawValue !== 'string' || !/^[1-9][0-9]*$/.test(rawValue)) {
+        throw new Error(`${definition?.label ?? key} must be a positive whole number.`);
+      }
+      const value = Number(rawValue);
+      if (!Number.isSafeInteger(value) || value < definition.minimum || value > definition.maximum) {
+        throw new Error(`${definition.label} must be between ${definition.minimum} and ${definition.maximum}.`);
+      }
+      parsed[key] = value;
+    }
+    return parsed;
+  };
+
+  const save = async (nextSettings) => {
+    if (!canUpdateSettings || writeLocked || loading || loadError) return;
+    const sequence = loadSequence.current;
+    const snapshot = { branchId, settings: nextSettings };
+    setSaveError('');
+    setWriteState({ phase: 'saving', snapshot });
+    try {
+      const response = await adminApi.settings.update(snapshot.branchId, snapshot.settings);
+      if (sequence !== loadSequence.current) return;
+      applySettings(response);
+      setWriteState(READY_WRITE);
+      pushToast('Settings saved.');
+    } catch (error) {
+      if (sequence !== loadSequence.current) return;
+      setSaveError(apiErrorMessage(error));
+      setWriteState(error.outcomeUnknown ? { phase: 'uncertain', snapshot } : READY_WRITE);
+    }
+  };
+
+  const checkWriteResult = async () => {
+    if (writeState.phase !== 'uncertain') return;
+    const { snapshot } = writeState;
+    const sequence = loadSequence.current;
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setWriteState({ phase: 'checking', snapshot });
+    setSaveError('');
+    try {
+      const response = await adminApi.settings.get(snapshot.branchId, { signal: controller.signal });
+      if (controller.signal.aborted || sequence !== loadSequence.current) return;
+      if (matchesSettings(response, snapshot)) {
+        applySettings(response);
+        setWriteState(READY_WRITE);
+        pushToast('Settings confirmed on server.');
+        return;
+      }
+      setSettings(response.settings);
+      setWriteState(READY_WRITE);
+      setSaveError('Đã kiểm tra máy chủ. Thay đổi chưa được xác nhận. Kiểm tra giá trị trước khi lưu lại.');
+    } catch (error) {
+      if (controller.signal.aborted || sequence !== loadSequence.current) return;
+      setWriteState({ phase: 'uncertain', snapshot });
+      setSaveError(apiErrorMessage(error));
+    }
+  };
+
+  const handleSave = async (event) => {
+    event.preventDefault();
+    try {
+      const keys = branchId === null
+        ? SETTING_FIELDS.map((field) => field.key)
+        : ['BOOKING_HOLD_MINUTES'];
+      await save(parseFormValues(keys));
+    } catch (error) {
+      setSaveError(error.message);
+    }
+  };
+
+  const clearBranchOverride = async () => {
+    if (branchId === null || !canUpdateSettings || writeLocked || loading || loadError) return;
+    await save({ BOOKING_HOLD_MINUTES: null });
+  };
+
+  const holdSetting = settingByKey(settings, 'BOOKING_HOLD_MINUTES');
 
   return (
-    <div>
+    <div ref={pageRef}>
       <PageHeader
         title="System Settings"
-        subtitle="Configure platform defaults, ticketing fees, seat hold timers, and operational alerts."
+        subtitle="Change the configuration values that the booking and loyalty services use."
+        actions={(
+          <label className="settings-scope-field">
+            <span>Scope</span>
+            <select className="form-select" value={branchId ?? ''} disabled={loading || writeLocked} onChange={handleScopeChange}>
+              <option value="">System-wide</option>
+              {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            </select>
+          </label>
+        )}
       />
 
-      <form className="settings-layout" onSubmit={handleSubmit} noValidate>
-        <div className="settings-card">
-          <div className="form-section">
-            <div className="form-section-title">General Platform Configuration</div>
-            <div className="form-grid">
-              <div className="form-field">
-                <label htmlFor="set-platform" className="form-label">
-                  Platform Name <span className="form-required">*</span>
-                </label>
-                <input
-                  id="set-platform"
-                  className={`form-input ${errors.platformName ? 'form-input--error' : ''}`.trim()}
-                  value={formValues.platformName}
-                  onChange={(e) => setFormValues({ ...formValues, platformName: e.target.value })}
-                />
-                {errors.platformName ? (
-                  <span className="form-error">{errors.platformName}</span>
-                ) : null}
-              </div>
+      {loadError ? (
+        <div className="settings-error" role="alert">
+          <span>{loadError}</span>
+          <Button variant="secondary" size="sm" onClick={() => loadSettings(branchId, branchId)} disabled={loading}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      {saveError ? <div className="settings-error" role="alert">{saveError}</div> : null}
+      {loading && !settings ? (
+        <div className="settings-loading" role="status"><Loader2 className="spin" size={20} aria-hidden="true" /> Loading settings from SQL...</div>
+      ) : null}
 
-              <div className="form-field">
-                <label htmlFor="set-email" className="form-label">
-                  Operations Support Email <span className="form-required">*</span>
-                </label>
-                <input
-                  id="set-email"
-                  type="email"
-                  className={`form-input ${errors.supportEmail ? 'form-input--error' : ''}`.trim()}
-                  value={formValues.supportEmail}
-                  onChange={(e) => setFormValues({ ...formValues, supportEmail: e.target.value })}
-                />
-                {errors.supportEmail ? (
-                  <span className="form-error">{errors.supportEmail}</span>
-                ) : null}
-              </div>
+      {settings ? (
+        <form className="settings-layout" onSubmit={handleSave} noValidate>
+          <div className="settings-card">
+            <div className="settings-fields">
+              {SETTING_FIELDS.map((field) => {
+                const branchReadOnly = branchId !== null && field.key !== 'BOOKING_HOLD_MINUTES';
+                return (
+                  <div className="settings-field" key={field.key}>
+                    <label htmlFor={`setting-${field.key}`} className="form-label">{field.label}</label>
+                    <p className="settings-description">{field.description}</p>
+                    <input
+                      id={`setting-${field.key}`}
+                      className="form-input"
+                      type="number"
+                      min={field.minimum}
+                      max={field.maximum}
+                      step="1"
+                      inputMode="numeric"
+                      value={formValues[field.key] ?? ''}
+                      disabled={!canUpdateSettings || loading || writeLocked || branchReadOnly || Boolean(loadError)}
+                      onChange={(event) => handleValueChange(field.key, event.target.value)}
+                    />
+                    {field.key === 'BOOKING_HOLD_MINUTES' && branchId !== null ? (
+                      <div className="settings-source">
+                        {holdSetting?.source === 'BRANCH'
+                          ? 'Branch override. New bookings use this value.'
+                          : 'Inherited system value. Saving creates a branch override.'}
+                      </div>
+                    ) : null}
+                    {branchReadOnly ? <div className="settings-source">This rate is configured system-wide.</div> : null}
+                  </div>
+                );
+              })}
+            </div>
 
-              <div className="form-field">
-                <label htmlFor="set-currency" className="form-label">
-                  Settlement Currency
-                </label>
-                <select
-                  id="set-currency"
-                  className="form-select"
-                  value={formValues.currency}
-                  onChange={(e) => setFormValues({ ...formValues, currency: e.target.value })}
-                >
-                  <option value="USD">USD ($)</option>
-                  <option value="JPY">JPY (¥)</option>
-                  <option value="EUR">EUR (€)</option>
-                </select>
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="set-tz" className="form-label">
-                  Default Timezone
-                </label>
-                <select
-                  id="set-tz"
-                  className="form-select"
-                  value={formValues.timezone}
-                  onChange={(e) => setFormValues({ ...formValues, timezone: e.target.value })}
-                >
-                  <option value="Asia/Tokyo (UTC+09:00)">Asia/Tokyo (UTC+09:00)</option>
-                  <option value="Asia/Singapore (UTC+08:00)">Asia/Singapore (UTC+08:00)</option>
-                  <option value="America/Los_Angeles (UTC-08:00)">America/Los_Angeles (UTC-08:00)</option>
-                </select>
-              </div>
+            <div className="settings-actions-bar">
+              {branchId !== null && holdSetting?.source === 'BRANCH' ? (
+                <Button variant="secondary" onClick={clearBranchOverride} disabled={!canUpdateSettings || writeLocked || loading || Boolean(loadError)}>
+                  <RotateCcw size={15} aria-hidden="true" />
+                  <span>Use system value</span>
+                </Button>
+              ) : null}
+              {writeState.phase === 'uncertain' || checking ? (
+                <Button variant="primary" type="button" onClick={checkWriteResult} disabled={checking}>
+                  {checking ? <Loader2 className="spin" size={15} aria-hidden="true" /> : null}
+                  <span>{checking ? 'Đang kiểm tra...' : 'Kiểm tra kết quả'}</span>
+                </Button>
+              ) : (
+                <Button variant="primary" type="submit" disabled={!canUpdateSettings || writeLocked || loading || Boolean(loadError)}>
+                  {saving ? <Loader2 className="spin" size={15} aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}
+                  <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+                </Button>
+              )}
             </div>
           </div>
-
-          <div className="form-section">
-            <div className="form-section-title">Ticketing Rules &amp; Fee Structure</div>
-            <div className="form-grid">
-              <div className="form-field">
-                <label htmlFor="set-tax" className="form-label">
-                  Sales Tax Rate (%) <span className="form-required">*</span>
-                </label>
-                <input
-                  id="set-tax"
-                  type="number"
-                  step="0.5"
-                  className={`form-input ${errors.taxRate ? 'form-input--error' : ''}`.trim()}
-                  value={formValues.taxRate}
-                  onChange={(e) => setFormValues({ ...formValues, taxRate: e.target.value })}
-                />
-                {errors.taxRate ? <span className="form-error">{errors.taxRate}</span> : null}
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="set-fee" className="form-label">
-                  Online Convenience Fee ($) <span className="form-required">*</span>
-                </label>
-                <input
-                  id="set-fee"
-                  type="number"
-                  step="0.25"
-                  className={`form-input ${errors.convenienceFee ? 'form-input--error' : ''}`.trim()}
-                  value={formValues.convenienceFee}
-                  onChange={(e) => setFormValues({ ...formValues, convenienceFee: e.target.value })}
-                />
-                {errors.convenienceFee ? (
-                  <span className="form-error">{errors.convenienceFee}</span>
-                ) : null}
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="set-hold" className="form-label">
-                  Seat Checkout Hold (minutes) <span className="form-required">*</span>
-                </label>
-                <input
-                  id="set-hold"
-                  type="number"
-                  className={`form-input ${errors.seatHoldMinutes ? 'form-input--error' : ''}`.trim()}
-                  value={formValues.seatHoldMinutes}
-                  onChange={(e) => setFormValues({ ...formValues, seatHoldMinutes: e.target.value })}
-                />
-                {errors.seatHoldMinutes ? (
-                  <span className="form-error">{errors.seatHoldMinutes}</span>
-                ) : null}
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="set-max" className="form-label">
-                  Max Tickets Per Order
-                </label>
-                <input
-                  id="set-max"
-                  type="number"
-                  min="1"
-                  max="20"
-                  className="form-input"
-                  value={formValues.maxTicketsPerOrder}
-                  onChange={(e) =>
-                    setFormValues({ ...formValues, maxTicketsPerOrder: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="settings-actions-bar">
-            <Button variant="secondary" onClick={handleReset}>
-              <RotateCcw size={15} aria-hidden="true" />
-              <span>Reset Defaults</span>
-            </Button>
-            <Button variant="primary" type="submit">
-              <Save size={15} aria-hidden="true" />
-              <span>Save Settings</span>
-            </Button>
-          </div>
-        </div>
-
-        <div className="settings-card">
-          <div className="form-section-title">Checkout &amp; Alert Preferences</div>
-          <div className="settings-toggle-list">
-            <label className="settings-toggle-row">
-              <div>
-                <div className="settings-toggle-title">Allow Guest Checkout</div>
-                <div className="settings-toggle-desc">
-                  Permit ticket purchases without creating a MARUMO Rewards account.
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                className="switch-input"
-                checked={formValues.allowGuestCheckout}
-                onChange={(e) =>
-                  setFormValues({ ...formValues, allowGuestCheckout: e.target.checked })
-                }
-              />
-            </label>
-
-            <label className="settings-toggle-row">
-              <div>
-                <div className="settings-toggle-title">Auto-Cancel Unpaid Orders</div>
-                <div className="settings-toggle-desc">
-                  Release held seats automatically once the checkout timer expires.
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                className="switch-input"
-                checked={formValues.autoCancelUnpaid}
-                onChange={(e) =>
-                  setFormValues({ ...formValues, autoCancelUnpaid: e.target.checked })
-                }
-              />
-            </label>
-
-            <label className="settings-toggle-row">
-              <div>
-                <div className="settings-toggle-title">Automated Email Receipts</div>
-                <div className="settings-toggle-desc">
-                  Dispatch QR e-tickets and payment invoices immediately upon settlement.
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                className="switch-input"
-                checked={formValues.emailReceipts}
-                onChange={(e) =>
-                  setFormValues({ ...formValues, emailReceipts: e.target.checked })
-                }
-              />
-            </label>
-
-            <label className="settings-toggle-row">
-              <div>
-                <div className="settings-toggle-title">Maintenance Alert Emails</div>
-                <div className="settings-toggle-desc">
-                  Notify regional managers when an auditorium status changes to Maintenance.
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                className="switch-input"
-                checked={formValues.maintenanceAlertEmails}
-                onChange={(e) =>
-                  setFormValues({ ...formValues, maintenanceAlertEmails: e.target.checked })
-                }
-              />
-            </label>
-          </div>
-        </div>
-      </form>
+        </form>
+      ) : null}
     </div>
   );
 }
