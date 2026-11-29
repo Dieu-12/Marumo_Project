@@ -12,6 +12,7 @@ export function createPublicCatalogRouter(repository, { now = Date.now, sessionT
   router.get('/branches', cinema.listPublic);
   router.get('/branches/:branchCode/showtimes', cinema.publicShowtimes);
   router.get('/branches/:branchCode', cinema.publicBranch);
+  router.get('/promotions', controller.listPromotions);
   router.get('/movies', controller.listMovies);
   router.get('/movies/:slug/showtimes', controller.showtimes);
   router.get('/showtimes/:showtimeId/seats', requireSession, controller.seats);

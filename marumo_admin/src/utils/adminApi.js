@@ -68,7 +68,11 @@ const STAFF_ROLES = new Set(['MANAGER', 'STAFF']);
 const STAFF_ASSIGNMENT_STATUSES = new Set(['ACTIVE', 'SUSPENDED', 'REVOKED']);
 const CUSTOMER_FIELDS = ['id', 'name', 'email', 'phone', 'status', 'emailVerifiedAt', 'lockedUntil', 'lastLoginAt', 'createdAt', 'updatedAt'];
 const STAFF_ASSIGNMENT_FIELDS = ['id', 'user', 'branch', 'roleCode', 'status', 'startsAt', 'endsAt', 'assignedAt'];
+const PROMOTION_FIELDS = ['id', 'code', 'title', 'description', 'imageUrl', 'discountType', 'discountValue', 'maxDiscountAmount', 'minOrderAmount', 'maxUses', 'maxUsesPerUser', 'startsAt', 'expiresAt', 'isActive', 'status', 'redeemedCount', 'branch', 'createdAt', 'updatedAt'];
+const PROMOTION_STATUSES = new Set(['ACTIVE', 'SCHEDULED', 'EXPIRED', 'INACTIVE']);
+const PROMOTION_DISCOUNT_TYPES = new Set(['PERCENT', 'AMOUNT']);
 const UTC_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const OFFSET_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+07:00$/;
 
 function parseBranch(value) {
   if (!value || typeof value.id !== 'string' || !BIGINT_ID.test(value.id) || typeof value.code !== 'string' || typeof value.name !== 'string' || !BRANCH_STATUSES.has(value.status)) {
@@ -134,6 +138,31 @@ function parseAssignment(value) {
   if (!validId || !shape || !validUser || !validBranch || !STAFF_ROLES.has(value.roleCode) || !STAFF_ASSIGNMENT_STATUSES.has(value.status)
     || !utcTimestamp(value.startsAt) || !utcTimestamp(value.assignedAt) || !parseUtcTimestamp(value.endsAt)) {
     throw new Error('Phản hồi phân công nhân sự không hợp lệ. Vui lòng tải lại.');
+  }
+  return value;
+}
+
+function parsePromotion(value) {
+  const validId = typeof value?.id === 'string' && /^[1-9][0-9]{0,18}$/.test(value.id) && BigInt(value.id) <= MAX_BIGINT_ID;
+  const shape = value && typeof value === 'object' && Object.keys(value).every((key) => PROMOTION_FIELDS.includes(key)) && PROMOTION_FIELDS.every((key) => Object.hasOwn(value, key));
+  const validBranch = value?.branch === null || (Boolean(value?.branch) && typeof value.branch.id === 'string' && BIGINT_ID.test(value.branch.id) && typeof value.branch.code === 'string' && typeof value.branch.name === 'string');
+  const offsetTimestamp = (timestamp) => timestamp === null || (typeof timestamp === 'string' && OFFSET_ISO.test(timestamp) && Number.isFinite(new Date(timestamp).getTime()));
+  const positiveNumber = (amount) => typeof amount === 'number' && Number.isFinite(amount) && amount > 0;
+  const positiveInteger = (amount) => Number.isInteger(amount) && amount >= 1;
+  if (!validId || !shape || typeof value.code !== 'string' || typeof value.title !== 'string'
+    || (value.description !== null && typeof value.description !== 'string')
+    || (value.imageUrl !== null && typeof value.imageUrl !== 'string')
+    || !PROMOTION_DISCOUNT_TYPES.has(value.discountType)
+    || !positiveNumber(value.discountValue)
+    || (value.maxDiscountAmount !== null && !positiveNumber(value.maxDiscountAmount))
+    || !Number.isInteger(value.minOrderAmount) || value.minOrderAmount < 0
+    || (value.maxUses !== null && !positiveInteger(value.maxUses))
+    || (value.maxUsesPerUser !== null && !positiveInteger(value.maxUsesPerUser))
+    || !offsetTimestamp(value.startsAt) || !offsetTimestamp(value.expiresAt)
+    || typeof value.isActive !== 'boolean' || !PROMOTION_STATUSES.has(value.status)
+    || !Number.isInteger(value.redeemedCount) || value.redeemedCount < 0
+    || !validBranch || !parseUtcTimestamp(value.createdAt) || !parseUtcTimestamp(value.updatedAt)) {
+    throw new Error('Phản hồi khuyến mãi không hợp lệ. Vui lòng tải lại.');
   }
   return value;
 }
@@ -225,6 +254,13 @@ export const adminApi = {
     create: async (assignment) => parseWriteResult((await request('/admin/staff/assignments', { method: 'POST', body: JSON.stringify(assignment) }))?.assignment, parseAssignment),
     update: async (assignmentId, status) => parseWriteResult((await request(`/admin/staff/assignments/${encodeURIComponent(assignmentId)}`, { method: 'PATCH', body: JSON.stringify({ status }) }))?.assignment, parseAssignment),
   },
+  promotions: {
+    list: (params = {}, options) => request(`/admin/promotions${queryString(params)}`, options),
+    listAll: async (params = {}, options) => (await listAll('/admin/promotions', 'promotions', options, params)).map(parsePromotion),
+    get: async (promoCodeId, options) => parsePromotion((await request(`/admin/promotions/${encodeURIComponent(promoCodeId)}`, options)).promotion),
+    create: async (promotion) => parseWriteResult((await request('/admin/promotions', { method: 'POST', body: JSON.stringify(promotion) }))?.promotion, parsePromotion),
+    update: async (promoCodeId, promotion) => parseWriteResult((await request(`/admin/promotions/${encodeURIComponent(promoCodeId)}`, { method: 'PATCH', body: JSON.stringify(promotion) }))?.promotion, parsePromotion),
+  },
 };
 
 export function apiErrorMessage(error) {
@@ -252,6 +288,9 @@ export function apiErrorMessage(error) {
   if (error.code === 'STAFF_ASSIGNMENT_INVALID') return 'Phân công đã thu hồi ở trạng thái chấm dứt, không thể đổi trạng thái.';
   if (error.code === 'BRANCH_NOT_FOUND') return 'Chi nhánh không tồn tại hoặc nằm ngoài phạm vi được phép xem.';
   if (error.code === 'BRANCH_INACTIVE') return 'Chi nhánh không còn hoạt động nên không thể tạo phân công.';
+  if (error.code === 'PROMOTION_NOT_FOUND') return 'Khuyến mãi không tồn tại hoặc nằm ngoài phạm vi được phép xem.';
+  if (error.code === 'PROMOTION_CODE_TAKEN') return 'Mã khuyến mãi đã tồn tại.';
+  if (error.code === 'PROMOTION_BUSY') return 'Dữ liệu khuyến mãi đang được cập nhật. Tải lại rồi thử lại.';
   if (error.code === 'STAFF_BUSY') return 'Dữ liệu nhân sự đang được cập nhật. Tải lại rồi thử lại.';
   return error.message || 'Không thể kết nối máy chủ. Vui lòng thử lại.';
 }

@@ -478,42 +478,6 @@ export const CONCESSIONS = [
   },
 ];
 
-export const PROMOTIONS = [
-  {
-    id: 'promo-marumo20',
-    code: 'MARUMO20',
-    title: 'Giảm 20% khi đặt vé trực tuyến',
-    subtitle: 'Áp dụng cho vé 2D, Dolby Atmos và IMAX',
-    validUntil: 'Đến hết ngày 31/12/2026',
-    discountText: 'GIẢM 20%',
-    details:
-      'Nhập mã MARUMO20 khi thanh toán để giảm 20% tổng tiền vé tại cả 6 cụm rạp MARUMO.',
-    image: '/src/assets/images/cinema-auditorium-720.webp',
-  },
-  {
-    id: 'promo-happy-wed',
-    code: 'WED50',
-    title: 'Thứ Tư vui vẻ dành cho hội viên',
-    subtitle: 'Hội viên MARUMO Club được giảm 40.000 ₫ mỗi vé vào Thứ Tư',
-    validUntil: 'Mỗi Thứ Tư · Tất cả cụm rạp',
-    discountText: 'GIẢM 40.000 ₫ / VÉ',
-    details:
-      'Mỗi Thứ Tư, nhập WED50 khi thanh toán để giảm 40.000 ₫ cho mỗi ghế đã chọn. Mức giảm tối đa bằng tổng tiền vé.',
-    image: '/src/assets/images/promo_popcorn_combo_1794993134803.jpg',
-  },
-  {
-    id: 'promo-student15',
-    code: 'STUDENT15',
-    title: 'Ưu đãi U22 và học sinh, sinh viên',
-    subtitle: 'Giảm 15% cho các suất sáng và chiều trước 17:00',
-    validUntil: 'Thứ Hai – Thứ Sáu · Trước 17:00',
-    discountText: 'GIẢM 15%',
-    details:
-      'Học sinh, sinh viên và khách từ 22 tuổi trở xuống được giảm 15% cho suất chiếu ban ngày, cùng điểm thưởng khi mua combo đôi.',
-    image: '/src/assets/images/hero_starlight_symphony_1794993128411.jpg',
-  },
-];
-
 export const MEMBERSHIP_TIERS = [
   {
     id: 'club',

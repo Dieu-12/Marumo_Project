@@ -73,31 +73,6 @@ export function validateManagerForm(values) {
   return { valid: Object.keys(errors).length === 0, errors };
 }
 
-export function validatePromotionForm(values) {
-  const errors = {};
-  if (!values.title?.trim()) errors.title = 'Promotion title is required.';
-  if (!values.code?.trim()) {
-    errors.code = 'Promo code is required.';
-  } else if (!/^[A-Z0-9_-]{3,20}$/.test(values.code.trim().toUpperCase())) {
-    errors.code = 'Code must be 3–20 alphanumeric characters.';
-  }
-
-  const discount = Number(values.discountValue);
-  if (!Number.isFinite(discount) || discount <= 0) {
-    errors.discountValue = 'Discount value must be greater than 0.';
-  } else if (values.discountType === 'Percentage' && discount > 90) {
-    errors.discountValue = 'Percentage discount cannot exceed 90%.';
-  }
-
-  if (!values.startDate) errors.startDate = 'Start date is required.';
-  if (!values.endDate) errors.endDate = 'End date is required.';
-  if (values.startDate && values.endDate && values.endDate < values.startDate) {
-    errors.endDate = 'End date must be on or after start date.';
-  }
-
-  return { valid: Object.keys(errors).length === 0, errors };
-}
-
 export function validateSettingsForm(values) {
   const errors = {};
   if (!values.platformName?.trim()) errors.platformName = 'Platform name is required.';

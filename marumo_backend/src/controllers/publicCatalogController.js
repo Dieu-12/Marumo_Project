@@ -1,4 +1,5 @@
 import { parsePublicMovieQuery, parsePublicShowtimeQuery, parsePublicSlug, parseShowtimeId } from '../utils/catalogValidation.js';
+import { parsePublicPromotionQuery } from '../utils/promotionValidation.js';
 import { createPublicCatalogService } from '../services/publicCatalogService.js';
 
 export function createPublicCatalogController(repository, { now = Date.now } = {}) {
@@ -10,6 +11,13 @@ export function createPublicCatalogController(repository, { now = Date.now } = {
       const movies = rows.slice(0, query.limit);
       const nextAfter = rows.length > query.limit ? movies[movies.length - 1].id : null;
       res.status(200).json({ movies, nextAfter });
+    },
+    async listPromotions(req, res) {
+      const query = parsePublicPromotionQuery(req.query);
+      const rows = await service.listPromotions(query);
+      const promotions = rows.slice(0, query.limit);
+      const nextAfter = rows.length > query.limit ? promotions[promotions.length - 1].id : null;
+      res.status(200).json({ promotions, nextAfter });
     },
     async showtimes(req, res) {
       const slug = parsePublicSlug(req.params.slug);

@@ -1,13 +1,49 @@
-import { useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Copy } from 'lucide-react';
-import { PROMOTIONS } from '../data/cinemaData.js';
+import { promotionsStore } from '../utils/promotionsStore.js';
+import { formatCurrency } from '../utils/bookingLogic.js';
 import { useApp } from '../context/AppContext.jsx';
+import fallbackPromoImage from '../assets/images/promo_popcorn_combo_1794993134803.jpg';
 import './PromotionsSection.css';
+
+const dateFormatter = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric' });
+
+function businessDate(value) {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? dateFormatter.format(parsed) : null;
+}
+
+function discountText(promotion) {
+  if (promotion.discountType === 'PERCENT') return `GIẢM ${Number(promotion.discountValue)}%`;
+  return `GIẢM ${formatCurrency(promotion.discountValue)}`;
+}
+
+function windowText(promotion) {
+  const start = businessDate(promotion.startsAt);
+  const end = businessDate(promotion.expiresAt);
+  let text;
+  if (start && end) text = `Hiệu lực ${start} – ${end}`;
+  else if (start) text = `Bắt đầu từ ${start}`;
+  else if (end) text = `Đến hết ngày ${end}`;
+  else text = 'Áp dụng mọi thời điểm';
+  return `${text} · ${promotion.branch ? promotion.branch.name : 'Tất cả cụm rạp'}`;
+}
+
+function promoImage(promotion) {
+  return promotion.imageUrl ?? fallbackPromoImage;
+}
 
 export default function PromotionsSection() {
   const { user, openAuthPage } = useApp();
   const [copiedCode, setCopiedCode] = useState('');
+  const state = useSyncExternalStore(promotionsStore.subscribe, promotionsStore.getSnapshot, promotionsStore.getSnapshot);
+  const bindSection = useCallback((node) => {
+    if (!node) return undefined;
+    promotionsStore.load(false);
+    return undefined;
+  }, []);
 
   const handleCopyCode = (code) => {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -21,7 +57,7 @@ export default function PromotionsSection() {
   };
 
   return (
-    <section className="section" aria-labelledby="promotions-heading">
+    <section className="section" ref={bindSection} aria-labelledby="promotions-heading">
       <div className="container">
         <div className="section-header">
           <div>
@@ -80,11 +116,25 @@ export default function PromotionsSection() {
           </div>
 
           <div className="promo-stack">
-            {PROMOTIONS.map((promo) => (
+            {state.status === 'loading' ? (
+              <p role="status">Đang tải ưu đãi…</p>
+            ) : null}
+            {state.status === 'error' ? (
+              <div role="alert" className="promotions-error">
+                <p>{state.error}</p>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => promotionsStore.load(true)}>
+                  Thử lại
+                </button>
+              </div>
+            ) : null}
+            {state.status === 'ready' && state.promotions.length === 0 ? (
+              <p>Hiện chưa có ưu đãi nào đang áp dụng.</p>
+            ) : null}
+            {state.status === 'ready' ? state.promotions.map((promo) => (
               <article key={promo.id} className="promo-row-card">
                 <div className="promo-row-media">
                   <img
-                    src={promo.image}
+                    src={promoImage(promo)}
                     alt={promo.title}
                     className="promo-row-img"
                     referrerPolicy="no-referrer"
@@ -93,13 +143,13 @@ export default function PromotionsSection() {
 
                 <div className="promo-row-body">
                   <div>
-                    <div className="promo-row-code">{promo.discountText}</div>
+                    <div className="promo-row-code">{discountText(promo)}</div>
                     <h3 className="promo-row-title">{promo.title}</h3>
-                    <p className="promo-row-subtitle">{promo.subtitle}</p>
+                    {promo.description ? <p className="promo-row-subtitle">{promo.description}</p> : null}
                   </div>
 
                   <div className="promo-row-footer">
-                    <span className="promo-valid-text">{promo.validUntil}</span>
+                    <span className="promo-valid-text">{windowText(promo)}</span>
                     <button
                       type="button"
                       className="promo-copy-btn"
@@ -122,7 +172,7 @@ export default function PromotionsSection() {
                   </div>
                 </div>
               </article>
-            ))}
+            )) : null}
           </div>
         </div>
       </div>

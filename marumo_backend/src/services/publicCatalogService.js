@@ -13,6 +13,9 @@ export function createPublicCatalogService(repository, { now = Date.now } = {}) 
     async listMovies(query) {
       return repository.listPublicMovies({ ...query, limit: query.limit + 1 });
     },
+    async listPromotions(query) {
+      return repository.listPublicPromotions({ ...query, limit: query.limit + 1 });
+    },
     async findMovieBySlug(slug) {
       return repository.findPublicMovieBySlug(slug);
     },

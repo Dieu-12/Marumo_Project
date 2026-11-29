@@ -50,6 +50,20 @@
   flex: 1;
 }
 
+.promo-card-window {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+.promotions-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--color-text-secondary);
+}
+
 .promo-card-footer {
   padding-top: 14px;
   border-top: 1px solid var(--color-border);

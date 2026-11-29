@@ -85,3 +85,11 @@ Khi tạo suất mới qua procedure, inventory lấy từ sơ đồ `PUBLISHED`
 Giá giữ quy tắc hiện tại của seed: `PREMIUM` bằng giá cơ bản của suất cộng 25.000 ₫, các loại còn lại bằng giá cơ bản; `base_price` và `final_price` khởi tạo bằng nhau. Chưa áp `showtime_price_rules` hoặc nhân giá theo số chỗ của ghế đôi.
 
 Ghế hợp lệ có `seat_unavailability` trạng thái `ACTIVE` chồng khoảng chiếu `[start_at, end_at)` được tạo với trạng thái `UNAVAILABLE`; các ghế còn lại là `AVAILABLE`. Khoảng chặn bắt đầu đúng lúc suất kết thúc hoặc kết thúc đúng lúc suất bắt đầu không chồng lấn. Khoảng chặn không có ngày kết thúc tiếp tục có hiệu lực; bản ghi `CANCELLED` được bỏ qua. Trạng thái này là snapshot lúc tạo suất, không tự đồng bộ các thay đổi bảo trì phát sinh sau đó.
+
+## Migration 20261129_promotions_admin.sql (PROMOTIONS-001)
+
+```powershell
+sqlcmd -S localhost -E -C -I -f 65001 -b -d MarumoDB -i .\SQL\migrations\20261129_promotions_admin.sql
+```
+
+Migration additive, chạy lại được, chạy sau `20261123_fnb_booking.sql` và dừng nếu database chưa có `promotion_codes`. Migration thêm ba cột hiển thị `display_title`, `display_description`, `display_image_url` vào `promotion_codes` và ba quyền `promotion.view`, `promotion.create`, `promotion.update`; ADMIN đủ ba quyền, MANAGER chỉ `promotion.view`. Migration không áp vào MarumoDB dev trong phạm vi PR-08.

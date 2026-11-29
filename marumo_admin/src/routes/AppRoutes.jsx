@@ -33,7 +33,7 @@ function PermissionRoute({ allowed, children }) {
 }
 
 export function AppRoutes() {
-  const { canReadMovies, canReadBookings, canReadCinemas, canCreateShowtimes, canReadUsers, canReadManagers, canAccessAdmin } = useAdminStore();
+  const { canReadMovies, canReadBookings, canReadCinemas, canCreateShowtimes, canReadUsers, canReadManagers, canReadPromotions, canAccessAdmin } = useAdminStore();
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
@@ -45,7 +45,7 @@ export function AppRoutes() {
         <Route path="/bookings" element={<PermissionRoute allowed={canReadBookings}><BookingsPage /></PermissionRoute>} />
         <Route path="/users" element={<PermissionRoute allowed={canReadUsers}><UsersPage /></PermissionRoute>} />
         <Route path="/managers" element={<PermissionRoute allowed={canReadManagers}><ManagersPage /></PermissionRoute>} />
-        <Route path="/promotions" element={<PermissionRoute allowed={canAccessAdmin}><PromotionsPage /></PermissionRoute>} />
+        <Route path="/promotions" element={<PermissionRoute allowed={canReadPromotions}><PromotionsPage /></PermissionRoute>} />
         <Route path="/reports" element={<PermissionRoute allowed={canAccessAdmin}><ReportsPage /></PermissionRoute>} />
         <Route path="/settings" element={<PermissionRoute allowed={canAccessAdmin}><SettingsPage /></PermissionRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -8,6 +8,7 @@ import { createMemoryLoyaltyRepository, createSqlLoyaltyRepository } from './loy
 import { createSqlAdminBookingRepository } from './adminBookingRepository.js';
 import { createSqlAdminUserRepository } from './adminUserRepository.js';
 import { createSqlAdminStaffRepository } from './adminStaffRepository.js';
+import { createSqlAdminPromotionRepository, createSqlPublicPromotionRepository } from './adminPromotionRepository.js';
 import { createSqlCinemaRepository } from './cinemaRepository.js';
 
 function toMs(value) {
@@ -70,6 +71,24 @@ export function createMemoryRepository(name) {
     },
     async hasStaffPermission(_userId, _permission, _at) {
       return false;
+    },
+    async hasPromotionPermission(_userId, permission, _at) {
+      return permission === 'promotion.view';
+    },
+    async listPublicPromotions() {
+      return [];
+    },
+    async listPromotions() {
+      return [];
+    },
+    async findPromotionById() {
+      return null;
+    },
+    async createPromotion() {
+      throw new HttpError(403, 'PERMISSION_DENIED', 'You do not have permission for this action.');
+    },
+    async updatePromotion() {
+      throw new HttpError(403, 'PERMISSION_DENIED', 'You do not have permission for this action.');
     },
     async ping() {
       return true;
@@ -280,6 +299,8 @@ export function createSqlRepository(pool) {
     ...createSqlAdminBookingRepository(pool),
     ...createSqlAdminUserRepository(pool),
     ...createSqlAdminStaffRepository(pool),
+    ...createSqlAdminPromotionRepository(pool),
+    ...createSqlPublicPromotionRepository(pool),
     ...createSqlCinemaRepository(pool),
     async hasGlobalPermission(userId, permission) {
       const result = await pool.request()

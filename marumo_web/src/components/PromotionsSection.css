@@ -132,6 +132,15 @@
   font-size: 0.8125rem;
 }
 
+.promotions-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--color-text-secondary);
+}
+
 .promo-copy-btn {
   display: inline-flex;
   align-items: center;

@@ -3952,7 +3952,10 @@ INSERT INTO dbo.permissions (permission_code, permission_name, resource, action)
     ('report.view',      N'Xem báo cáo',        'report',    'view'),
     ('inventory.manage', N'Quản lý kho',        'inventory', 'manage'),
     ('user.view',        N'Xem khách hàng',     'user',      'view'),
-    ('user.update',      N'Cập nhật khách hàng','user',      'update');
+    ('user.update',      N'Cập nhật khách hàng','user',      'update'),
+    ('promotion.view',   N'Xem khuyến mãi',     'promotion', 'view'),
+    ('promotion.create', N'Tạo khuyến mãi',     'promotion', 'create'),
+    ('promotion.update', N'Cập nhật khuyến mãi','promotion', 'update');
 GO
 
 INSERT INTO dbo.room_types (type_code, type_name, display_order) VALUES
