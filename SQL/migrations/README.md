@@ -93,3 +93,11 @@ sqlcmd -S localhost -E -C -I -f 65001 -b -d MarumoDB -i .\SQL\migrations\2026112
 ```
 
 Migration additive, chạy lại được, chạy sau `20261123_fnb_booking.sql` và dừng nếu database chưa có `promotion_codes`. Migration thêm ba cột hiển thị `display_title`, `display_description`, `display_image_url` vào `promotion_codes` và ba quyền `promotion.view`, `promotion.create`, `promotion.update`; ADMIN đủ ba quyền, MANAGER chỉ `promotion.view`. Migration không áp vào MarumoDB dev trong phạm vi PR-08.
+
+## Migration 20261129_admin_settings.sql (ADMIN-SETTINGS-001)
+
+```powershell
+sqlcmd -S localhost -E -C -I -f 65001 -b -d MarumoDB -i .\SQL\migrations\20261129_admin_settings.sql
+```
+
+Migration additive và chạy lại được. Nó thêm `setting.view` và `setting.update`, chỉ gán hai quyền cho ADMIN GLOBAL; không đổi bảng settings và không sửa giá trị hiện có. Không áp migration vào MarumoDB dev trong PR-10.

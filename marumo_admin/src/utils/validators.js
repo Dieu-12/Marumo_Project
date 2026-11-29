@@ -72,25 +72,3 @@ export function validateManagerForm(values) {
 
   return { valid: Object.keys(errors).length === 0, errors };
 }
-
-export function validateSettingsForm(values) {
-  const errors = {};
-  if (!values.platformName?.trim()) errors.platformName = 'Platform name is required.';
-  if (!values.supportEmail?.trim() || !EMAIL_RE.test(values.supportEmail.trim())) {
-    errors.supportEmail = 'Valid support email is required.';
-  }
-  const tax = Number(values.taxRate);
-  if (!Number.isFinite(tax) || tax < 0 || tax > 35) {
-    errors.taxRate = 'Tax rate must be between 0% and 35%.';
-  }
-  const fee = Number(values.convenienceFee);
-  if (!Number.isFinite(fee) || fee < 0 || fee > 25) {
-    errors.convenienceFee = 'Convenience fee must be between $0 and $25.';
-  }
-  const holdMins = Number(values.seatHoldMinutes);
-  if (!Number.isInteger(holdMins) || holdMins < 3 || holdMins > 30) {
-    errors.seatHoldMinutes = 'Seat hold duration must be 3–30 minutes.';
-  }
-
-  return { valid: Object.keys(errors).length === 0, errors };
-}

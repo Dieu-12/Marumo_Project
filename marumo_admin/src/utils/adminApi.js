@@ -71,6 +71,12 @@ const STAFF_ASSIGNMENT_FIELDS = ['id', 'user', 'branch', 'roleCode', 'status', '
 const PROMOTION_FIELDS = ['id', 'code', 'title', 'description', 'imageUrl', 'discountType', 'discountValue', 'maxDiscountAmount', 'minOrderAmount', 'maxUses', 'maxUsesPerUser', 'startsAt', 'expiresAt', 'isActive', 'status', 'redeemedCount', 'branch', 'createdAt', 'updatedAt'];
 const PROMOTION_STATUSES = new Set(['ACTIVE', 'SCHEDULED', 'EXPIRED', 'INACTIVE']);
 const PROMOTION_DISCOUNT_TYPES = new Set(['PERCENT', 'AMOUNT']);
+const ADMIN_SETTING_RANGES = Object.freeze({
+  BOOKING_HOLD_MINUTES: Object.freeze({ minimum: 1, maximum: 120 }),
+  LOYALTY_EARN_VND_PER_POINT: Object.freeze({ minimum: 1, maximum: 2147483647 }),
+  LOYALTY_REDEEM_VND_PER_POINT: Object.freeze({ minimum: 1, maximum: 2147483647 }),
+});
+const ADMIN_SETTING_SOURCES = new Set(['SYSTEM', 'BRANCH']);
 const UTC_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const OFFSET_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+07:00$/;
 
@@ -288,6 +294,42 @@ function parseReportSales(value) {
     movies: parseReportMovies(value.movies),
   };
 }
+
+function parseAdminSettingsOptions(value) {
+  const validBranch = (branch) => branch && typeof branch === 'object'
+    && Object.keys(branch).every((key) => ['id', 'code', 'name'].includes(key))
+    && Object.keys(branch).length === 3 && typeof branch.id === 'string'
+    && BIGINT_ID.test(branch.id) && typeof branch.code === 'string' && typeof branch.name === 'string';
+  const validShape = value && typeof value === 'object' && Object.keys(value).length === 1 && Object.hasOwn(value, 'branches');
+  const validBranches = validShape && Array.isArray(value.branches) && value.branches.every(validBranch);
+  if (!validBranches) throw new Error('Danh sách chi nhánh cài đặt không hợp lệ. Vui lòng tải lại.');
+  return value;
+}
+
+function parseAdminSettings(value) {
+  const validShape = value && typeof value === 'object' && Object.keys(value).length === 2
+    && Object.hasOwn(value, 'branchId') && Object.hasOwn(value, 'settings');
+  const validBranchId = value?.branchId === null || (typeof value?.branchId === 'string' && BIGINT_ID.test(value.branchId));
+  const settingKeys = Object.keys(ADMIN_SETTING_RANGES);
+  const validSettings = Array.isArray(value?.settings) && value.settings.length === settingKeys.length
+    && value.settings.every((setting) => {
+      const range = ADMIN_SETTING_RANGES[setting?.key];
+      const fields = ['key', 'value', 'valueType', 'source', 'updatedAt'];
+      const validFields = setting && typeof setting === 'object' && Object.keys(setting).length === fields.length
+        && Object.keys(setting).every((key) => fields.includes(key));
+      const validSource = ADMIN_SETTING_SOURCES.has(setting?.source)
+        && (setting.key === 'BOOKING_HOLD_MINUTES' || setting.source === 'SYSTEM')
+        && (value.branchId !== null || setting.source === 'SYSTEM');
+      const validTimestamp = typeof setting?.updatedAt === 'string' && UTC_ISO.test(setting.updatedAt)
+        && Number.isFinite(new Date(setting.updatedAt).getTime());
+      return validFields && range && setting.valueType === 'INTEGER' && Number.isSafeInteger(setting.value)
+        && setting.value >= range.minimum && setting.value <= range.maximum && validSource
+        && validTimestamp;
+    });
+  const validKeys = validSettings && new Set(value.settings.map((setting) => setting.key)).size === settingKeys.length;
+  if (!validShape || !validBranchId || !validSettings || !validKeys) throw new Error('Phản hồi cài đặt không hợp lệ. Vui lòng tải lại.');
+  return value;
+}
 async function listAll(path, key, options = {}, query = {}) {
   const records = [];
   const cursors = new Set();
@@ -384,8 +426,16 @@ export const adminApi = {
   },
   reports: {
     options: async (options) => (await request('/admin/reports/options', options)).branches.map(parseReportBranchOption),
-    summary: async (params, options) => parseReportSummary(await request(`/admin/reports/summary${queryString(params)}`, options)),
-    sales: async (params, options) => parseReportSales(await request(`/admin/reports/sales${queryString(params)}`, options)),
+    summary: async (params, options) => parseReportSummary(await request('/admin/reports/summary' + queryString(params), options)),
+    sales: async (params, options) => parseReportSales(await request('/admin/reports/sales' + queryString(params), options)),
+  },
+  settings: {
+    options: async (options) => parseAdminSettingsOptions(await request('/admin/settings/options', options)),
+    get: async (branchId = null, options) => parseAdminSettings(await request('/admin/settings' + queryString({ branchId }), options)),
+    update: async (branchId, settings) => parseWriteResult(await request('/admin/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ branchId, settings }),
+    }), parseAdminSettings),
   },
 };
 
@@ -417,6 +467,7 @@ export function apiErrorMessage(error) {
   if (error.code === 'PROMOTION_NOT_FOUND') return 'Khuyến mãi không tồn tại hoặc nằm ngoài phạm vi được phép xem.';
   if (error.code === 'PROMOTION_CODE_TAKEN') return 'Mã khuyến mãi đã tồn tại.';
   if (error.code === 'PROMOTION_BUSY') return 'Dữ liệu khuyến mãi đang được cập nhật. Tải lại rồi thử lại.';
+  if (error.code === 'SETTINGS_BUSY') return 'Cài đặt đang được cập nhật. Tải lại rồi thử lại.';
   if (error.code === 'STAFF_BUSY') return 'Dữ liệu nhân sự đang được cập nhật. Tải lại rồi thử lại.';
   return error.message || 'Không thể kết nối máy chủ. Vui lòng thử lại.';
 }

@@ -7,7 +7,6 @@ import {
   INITIAL_MOVIES,
   INITIAL_NOTIFICATIONS,
   INITIAL_PROMOTIONS,
-  INITIAL_SETTINGS,
   INITIAL_SHOWTIMES,
   INITIAL_USERS,
   REVENUE_SERIES_BY_PERIOD,
@@ -25,7 +24,6 @@ export function loadInitialAdminDataset() {
     promotions: INITIAL_PROMOTIONS.map((p) => ({ ...p })),
     activities: INITIAL_ACTIVITIES.map((a) => ({ ...a })),
     notifications: INITIAL_NOTIFICATIONS.map((n) => ({ ...n })),
-    settings: { ...INITIAL_SETTINGS },
     revenueSeries: REVENUE_SERIES_BY_PERIOD,
   };
 }

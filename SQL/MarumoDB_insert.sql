@@ -168,7 +168,7 @@ SELECT r.role_id, p.permission_id
 FROM dbo.roles r
 JOIN dbo.permissions p ON
     r.role_code = 'ADMIN'
-    OR (r.role_code = 'MANAGER' AND p.permission_code NOT IN ('promotion.create', 'promotion.update'))
+    OR (r.role_code = 'MANAGER' AND p.permission_code NOT IN ('promotion.create', 'promotion.update', 'setting.view', 'setting.update'))
     OR (r.role_code = 'STAFF' AND p.permission_code IN ('branch.view', 'staff.view', 'booking.view', 'booking.cancel', 'booking.scan'))
 WHERE NOT EXISTS (
     SELECT 1 FROM dbo.role_permissions rp

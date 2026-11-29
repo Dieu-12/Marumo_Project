@@ -824,19 +824,3 @@ export const INITIAL_NOTIFICATIONS = [
     route: '/cinemas',
   },
 ];
-
-export const INITIAL_SETTINGS = {
-  platformName: 'MARUMO Cinema Network',
-  supportEmail: 'operations@marumo-cinemas.com',
-  currency: 'USD',
-  timezone: 'Asia/Tokyo (UTC+09:00)',
-  taxRate: 10,
-  convenienceFee: 1.75,
-  seatHoldMinutes: 10,
-  maxTicketsPerOrder: 8,
-  allowGuestCheckout: true,
-  autoCancelUnpaid: true,
-  emailReceipts: true,
-  lowOccupancyThreshold: 35,
-  maintenanceAlertEmails: true,
-};

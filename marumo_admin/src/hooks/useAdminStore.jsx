@@ -39,12 +39,14 @@ export function AdminStoreProvider({ children }) {
   const canUpdateManagers = hasPermission('staff.view') && hasPermission('staff.update');
   const canReadPromotions = hasPermission('promotion.view') || (session?.branchAssignments?.some((assignment) => assignment.permissions?.includes('promotion.view')) ?? false);
   const canReadReports = hasPermission('report.view') || (session?.branchAssignments?.some((assignment) => assignment.permissions?.includes('report.view')) ?? false);
+  const canReadSettings = hasPermission('setting.view');
+  const canUpdateSettings = canReadSettings && hasPermission('setting.update');
   const canWritePromotions = hasPermission('promotion.view') && hasPermission('promotion.create') && hasPermission('promotion.update');
   const canManageCinemaBranch = useCallback((branchId) => {
     return ['branch.view', 'branch.update'].every((permission) => hasPermission(permission) || session?.branchAssignments?.some((assignment) => assignment.branchId === String(branchId) && assignment.permissions?.includes(permission)));
   }, [hasPermission, session]);
   const canAccessAdmin = canReadMovies || canCreateShowtimes || canReadBookings || canReadUsers || canReadPromotions || canReadReports;
-  const canEnterAdmin = canAccessAdmin || canReadCinemas;
+  const canEnterAdmin = canAccessAdmin || canReadCinemas || canReadSettings;
   const adminProfile = session ? {
     ...session.customer,
     role: session.roles.map((role) => role.code).join(', '),
@@ -59,7 +61,6 @@ export function AdminStoreProvider({ children }) {
   const [promotions, setPromotions] = useState(initial.promotions);
   const [activities, setActivities] = useState(initial.activities);
   const [notifications, setNotifications] = useState(initial.notifications);
-  const [settings, setSettings] = useState(initial.settings);
   const [revenueSeries] = useState(initial.revenueSeries);
   const [toasts, setToasts] = useState([]);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -98,7 +99,7 @@ export function AdminStoreProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await adminSessionStore.signIn(email, password);
-    if (!data.globalPermissions?.some((permission) => ['movie.create', 'movie.update', 'showtime.create', 'booking.view', 'branch.view', 'user.view', 'staff.view', 'promotion.view', 'report.view'].includes(permission)) && !data.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view') || assignment.permissions?.includes('staff.view') || assignment.permissions?.includes('promotion.view') || assignment.permissions?.includes('report.view'))) {
+    if (!data.globalPermissions?.some((permission) => ['movie.create', 'movie.update', 'showtime.create', 'booking.view', 'branch.view', 'user.view', 'staff.view', 'promotion.view', 'report.view', 'setting.view'].includes(permission)) && !data.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view') || assignment.permissions?.includes('staff.view') || assignment.permissions?.includes('promotion.view') || assignment.permissions?.includes('report.view'))) {
       const error = new Error('Tài khoản không có quyền truy cập quản trị.');
       error.code = 'PERMISSION_DENIED';
       throw error;
@@ -348,15 +349,6 @@ export function AdminStoreProvider({ children }) {
     [promotions, logActivity, pushToast]
   );
 
-  const saveSettings = useCallback(
-    (nextSettings) => {
-      setSettings(nextSettings);
-      logActivity('admin', 'Updated system settings', 'Pricing, fee & operational thresholds saved');
-      pushToast('System settings saved');
-    },
-    [logActivity, pushToast]
-  );
-
   const markNotificationRead = useCallback((id) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
   }, []);
@@ -386,6 +378,8 @@ export function AdminStoreProvider({ children }) {
     canUpdateManagers,
     canReadPromotions,
     canReadReports,
+    canReadSettings,
+    canUpdateSettings,
     canWritePromotions,
     expireSession,
     canAccessAdmin,
@@ -403,7 +397,6 @@ export function AdminStoreProvider({ children }) {
     promotions,
     activities,
     notifications,
-    settings,
     revenueSeries,
     toasts,
     globalSearch,
@@ -420,7 +413,6 @@ export function AdminStoreProvider({ children }) {
     toggleManagerStatus,
     savePromotion,
     togglePromotionStatus,
-    saveSettings,
     markNotificationRead,
     markAllNotificationsRead,
     refreshMovies,

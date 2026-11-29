@@ -9,8 +9,8 @@ import './LoginPage.css';
 
 export function LoginPage() {
   const location = useLocation();
-  const { login, logout, canEnterAdmin, canReadMovies, canReadCinemas, sessionStatus, sessionError, restoreSession } = useAdminStore();
-  const from = location.state?.from || (canReadMovies ? '/movies' : canReadCinemas ? '/cinemas' : '/bookings');
+  const { login, logout, canEnterAdmin, canReadMovies, canReadCinemas, canReadSettings, sessionStatus, sessionError, restoreSession } = useAdminStore();
+  const from = location.state?.from || (canReadMovies ? '/movies' : canReadCinemas ? '/cinemas' : canReadSettings ? '/settings' : '/bookings');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(location.state?.message || '');
