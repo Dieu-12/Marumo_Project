@@ -1,7 +1,7 @@
-export function formatCurrency(amount, currency = 'USD') {
+export function formatCurrency(amount, currency = 'VND') {
   const num = Number(amount);
-  if (!Number.isFinite(num)) return '$0';
-  return new Intl.NumberFormat('en-US', {
+  if (!Number.isFinite(num)) return '0 ₫';
+  return new Intl.NumberFormat('vi-VN', {
     style: 'currency',
     currency,
     maximumFractionDigits: num % 1 === 0 ? 0 : 2,
@@ -10,12 +10,12 @@ export function formatCurrency(amount, currency = 'USD') {
 
 export function formatCompactCurrency(amount) {
   const num = Number(amount);
-  if (!Number.isFinite(num)) return '$0';
+  if (!Number.isFinite(num)) return '0 ₫';
   if (Math.abs(num) >= 1_000_000) {
-    return `$${(num / 1_000_000).toFixed(2)}M`;
+    return `${(num / 1_000_000).toFixed(2)}M ₫`;
   }
   if (Math.abs(num) >= 1_000) {
-    return `$${(num / 1_000).toFixed(1)}K`;
+    return `${(num / 1_000).toFixed(1)}K ₫`;
   }
   return formatCurrency(num);
 }

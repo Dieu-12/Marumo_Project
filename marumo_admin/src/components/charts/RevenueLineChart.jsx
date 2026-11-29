@@ -26,7 +26,7 @@ function CustomTooltip({ active, payload, label }) {
   );
 }
 
-export function RevenueLineChart({ data, height = 280 }) {
+export function RevenueLineChart({ data, height = 280, showPrevious = true }) {
   return (
     <div className="chart-body" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
@@ -62,15 +62,17 @@ export function RevenueLineChart({ data, height = 280 }) {
             dot={{ r: 3.5, fill: '#E51B35', strokeWidth: 0 }}
             activeDot={{ r: 5.5, fill: '#E51B35', stroke: '#FFFFFF', strokeWidth: 2 }}
           />
-          <Line
-            type="monotone"
-            dataKey="previous"
-            name="Previous Period"
-            stroke="#9CA3AF"
-            strokeWidth={2}
-            strokeDasharray="4 4"
-            dot={false}
-          />
+          {showPrevious ? (
+            <Line
+              type="monotone"
+              dataKey="previous"
+              name="Previous Period"
+              stroke="#9CA3AF"
+              strokeWidth={2}
+              strokeDasharray="4 4"
+              dot={false}
+            />
+          ) : null}
         </LineChart>
       </ResponsiveContainer>
     </div>

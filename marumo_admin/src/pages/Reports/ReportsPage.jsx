@@ -1,14 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
+import { adminApi, apiErrorMessage } from '../../utils/adminApi.js';
 import { downloadCsvFile } from '../../services/adminService.js';
-import { computeCinemaPerformance } from '../../utils/analytics.js';
 import { formatCurrency, formatNumber } from '../../utils/formatters.js';
 import { CinemaRevenueChart } from '../../components/charts/CinemaRevenueChart.jsx';
 import { RevenueLineChart } from '../../components/charts/RevenueLineChart.jsx';
 import { Button } from '../../components/common/Button.jsx';
 import { PageHeader } from '../../components/common/PageHeader.jsx';
-import { StatusBadge } from '../../components/common/StatusBadge.jsx';
 import { DataTable } from '../../components/tables/DataTable.jsx';
 import './ReportsPage.css';
 
@@ -19,137 +18,201 @@ const PERIODS = [
   { key: 'year', label: 'Annual' },
 ];
 
+const EMPTY_BRANCHES = [];
+
+const PERIOD_LABELS = { day: 'hôm nay', week: '7 ngày qua', month: 'tháng này', year: 'năm nay' };
+
+function percentChange(current, previous) {
+  if (previous <= 0) return null;
+  const delta = Math.round(((current - previous) / previous) * 1000) / 10;
+  return Number.isFinite(delta) ? delta : null;
+}
+
 export function ReportsPage() {
-  const { cinemas, movies, bookings, revenueSeries, pushToast } = useAdminStore();
-  const [period, setPeriod] = useState('year');
-  const [branchFilter, setBranchFilter] = useState('All');
+  const { canReadReports, expireSession } = useAdminStore();
+  const [periodKey, setPeriodKey] = useState('month');
+  const [branchId, setBranchId] = useState('');
+  const [branches, setBranches] = useState(EMPTY_BRANCHES);
+  const [sales, setSales] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState('');
   const [search, setSearch] = useState('');
+  const generation = useRef(0);
+  const salesRequest = useRef(0);
+  const branchesRequest = useRef(0);
+  const salesController = useRef(null);
+  const branchesController = useRef(null);
+  const periodRef = useRef('month');
+  const branchRef = useRef('');
 
-  const cinemaPerformance = useMemo(
-    () => computeCinemaPerformance(cinemas, bookings),
-    [cinemas, bookings]
-  );
+  const refresh = useCallback(async (nextPeriod, nextBranchId) => {
+    const epoch = generation.current;
+    const requestId = ++salesRequest.current;
+    salesController.current?.abort();
+    const controller = new AbortController();
+    salesController.current = controller;
+    setLoading(true);
+    setListError('');
+    try {
+      const data = await adminApi.reports.sales(
+        { period: nextPeriod, branchId: nextBranchId || undefined },
+        { signal: controller.signal }
+      );
+      if (epoch !== generation.current || requestId !== salesRequest.current) return;
+      setSales(data);
+    } catch (error) {
+      if (controller.signal.aborted || epoch !== generation.current || requestId !== salesRequest.current) return;
+      setSales(null);
+      setListError(apiErrorMessage(error));
+      expireSession(error);
+    } finally {
+      if (epoch === generation.current && requestId === salesRequest.current) setLoading(false);
+    }
+  }, [expireSession]);
 
-  const selectedSeries = useMemo(() => {
-    const base = revenueSeries[period] || revenueSeries.year;
-    if (branchFilter === 'All') return base;
-    const branch = cinemas.find((c) => c.id === branchFilter);
-    const totalRev = cinemas.reduce((s, c) => s + Math.max(c.monthlyRevenue, 1), 0);
-    const share = branch ? Math.max(branch.monthlyRevenue, 25000) / totalRev : 0.2;
-    return base.map((pt) => ({
-      ...pt,
-      revenue: Math.round(pt.revenue * share),
-      previous: Math.round(pt.previous * share),
-      bookings: Math.round(pt.bookings * share),
-      tickets: Math.round(pt.tickets * share),
-    }));
-  }, [revenueSeries, period, branchFilter, cinemas]);
+  const refreshBranches = useCallback(async () => {
+    const epoch = generation.current;
+    const requestId = ++branchesRequest.current;
+    branchesController.current?.abort();
+    const controller = new AbortController();
+    branchesController.current = controller;
+    try {
+      const rows = await adminApi.reports.options({ signal: controller.signal });
+      if (epoch !== generation.current || requestId !== branchesRequest.current) return;
+      setBranches(rows);
+    } catch (error) {
+      if (controller.signal.aborted || epoch !== generation.current || requestId !== branchesRequest.current) return;
+      setBranches(EMPTY_BRANCHES);
+    }
+  }, []);
 
-  const periodTotals = useMemo(() => {
-    const revenue = selectedSeries.reduce((s, r) => s + r.revenue, 0);
-    const orderCount = selectedSeries.reduce((s, r) => s + r.bookings, 0);
-    const tickets = selectedSeries.reduce((s, r) => s + r.tickets, 0);
-    const avgOrder = orderCount > 0 ? revenue / orderCount : 0;
-    return { revenue, orderCount, tickets, avgOrder };
-  }, [selectedSeries]);
+  const bindReportsPage = useCallback((node) => {
+    if (!node) return undefined;
+    generation.current += 1;
+    setSales(null);
+    setBranches(EMPTY_BRANCHES);
+    setLoading(true);
+    setListError('');
+    if (canReadReports) {
+      refresh(periodRef.current, branchRef.current);
+      refreshBranches();
+    } else {
+      setLoading(false);
+    }
+    return () => {
+      generation.current += 1;
+      salesController.current?.abort();
+      branchesController.current?.abort();
+    };
+  }, [canReadReports, refresh, refreshBranches]);
 
-  const movieSalesRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return movies
-      .map((m) => ({
-        ...m,
-        avgTicketPrice: m.ticketsSold > 0 ? m.boxOfficeRevenue / m.ticketsSold : 0,
-      }))
-      .filter((m) => !q || m.title.toLowerCase().includes(q) || m.genre.toLowerCase().includes(q));
-  }, [movies, search]);
+  const changePeriod = useCallback((key) => {
+    setPeriodKey(key);
+    periodRef.current = key;
+    refresh(key, branchRef.current);
+  }, [refresh]);
 
-  const handleExportFullReport = () => {
+  const changeBranch = useCallback((event) => {
+    setBranchId(event.target.value);
+    branchRef.current = event.target.value;
+    refresh(periodRef.current, event.target.value);
+  }, [refresh]);
+
+  const handleExportFullReport = useCallback(() => {
+    if (!sales) return;
     downloadCsvFile(
-      `marumo-revenue-report-${period}.csv`,
-      ['Period Segment', 'Revenue (USD)', 'Previous Period (USD)', 'Bookings', 'Tickets Sold'],
-      selectedSeries.map((pt) => [pt.label, pt.revenue, pt.previous, pt.bookings, pt.tickets])
+      `marumo-revenue-report-${sales.period}.csv`,
+      ['Period Segment', 'Revenue (VND)', 'Bookings', 'Tickets Sold'],
+      sales.series.map((point) => [point.label, point.revenue, point.bookings, point.tickets])
+        .concat([['Total', sales.totals.revenue, sales.totals.bookings, sales.totals.tickets]])
     );
-    pushToast(`Downloaded ${period} revenue & ticket sales report`);
-  };
+  }, [sales]);
 
-  const handleExportCinemaReport = () => {
+  const handleExportBranchReport = useCallback(() => {
+    if (!sales) return;
     downloadCsvFile(
       'marumo-branch-performance.csv',
-      ['Cinema Branch', 'City', 'Status', 'Occupancy %', 'Monthly Bookings', 'Monthly Revenue'],
-      cinemaPerformance.map((c) => [
-        c.fullName,
-        c.city,
-        c.status,
-        `${c.occupancyRate}%`,
-        c.bookings,
-        c.revenue,
-      ])
+      ['Cinema Branch', 'Branch Code', 'Revenue (VND)', 'Confirmed Bookings'],
+      sales.branchRevenue.map((row) => [row.branch.name, row.branch.code, row.revenue, row.bookings])
     );
-    pushToast('Downloaded cinema branch revenue breakdown CSV');
-  };
+  }, [sales]);
+
+  const handleExportMoviesReport = useCallback(() => {
+    if (!sales) return;
+    downloadCsvFile(
+      'marumo-movie-sales.csv',
+      ['Film Title', 'Genre', 'Tickets Sold', 'Gross Box Office (VND)'],
+      sales.movies.map((row) => [row.title, row.genre ?? '', row.tickets, row.gross])
+    );
+  }, [sales]);
+
+  const revenueDelta = sales ? percentChange(sales.totals.revenue, sales.previousTotals.revenue) : null;
+
+  const branchChartData = useMemo(
+    () => (sales ? sales.branchRevenue.map((row) => ({ name: row.branch.name, revenue: row.revenue })) : []),
+    [sales]
+  );
 
   const movieColumns = [
     {
       key: 'title',
       label: 'Film Title',
-      sortable: true,
-      sortKey: 'title',
       render: (row) => (
         <div>
           <div style={{ fontWeight: 600 }}>{row.title}</div>
-          <div className="meta-row">{row.genre}</div>
+          <div className="meta-row">{row.genre ?? '—'}</div>
         </div>
       ),
     },
     {
-      key: 'status',
-      label: 'Release Status',
-      sortable: true,
-      sortKey: 'status',
-      render: (row) => <StatusBadge status={row.status} />,
-    },
-    {
-      key: 'ticketsSold',
+      key: 'tickets',
       label: 'Tickets Sold',
       align: 'right',
-      sortable: true,
-      sortKey: 'ticketsSold',
-      render: (row) => <span className="tabular-nums">{formatNumber(row.ticketsSold)}</span>,
+      render: (row) => <span className="tabular-nums">{formatNumber(row.tickets)}</span>,
     },
     {
-      key: 'avgTicketPrice',
+      key: 'avgPrice',
       label: 'Avg Ticket',
       align: 'right',
-      sortable: true,
-      sortKey: 'avgTicketPrice',
-      render: (row) => <span className="tabular-nums">{formatCurrency(row.avgTicketPrice)}</span>,
+      render: (row) => (
+        <span className="tabular-nums">{formatCurrency(row.tickets > 0 ? Math.round(row.gross / row.tickets) : 0)}</span>
+      ),
     },
     {
-      key: 'boxOfficeRevenue',
+      key: 'gross',
       label: 'Gross Box Office',
       align: 'right',
-      sortable: true,
-      sortKey: 'boxOfficeRevenue',
       render: (row) => (
         <span className="tabular-nums" style={{ fontWeight: 600 }}>
-          {formatCurrency(row.boxOfficeRevenue)}
+          {formatCurrency(row.gross)}
         </span>
       ),
     },
   ];
 
+  const movieRows = useMemo(() => {
+    if (!sales) return [];
+    const q = search.trim().toLowerCase();
+    if (!q) return sales.movies;
+    return sales.movies.filter((row) => row.title.toLowerCase().includes(q) || (row.genre ?? '').toLowerCase().includes(q));
+  }, [sales, search]);
+
   return (
-    <div>
+    <div ref={bindReportsPage}>
       <PageHeader
         title="Revenue & Reports"
-        subtitle="Box office revenue breakdowns, branch comparisons, ticket sales statistics, and CSV exports."
+        subtitle="Doanh thu, vé bán, chi nhánh và bán phim đọc trực tiếp từ SQL, xuất CSV khớp màn hình."
         actions={
           <>
-            <Button variant="secondary" onClick={handleExportCinemaReport}>
+            <Button variant="secondary" onClick={handleExportBranchReport} disabled={!sales}>
               <FileSpreadsheet size={15} aria-hidden="true" />
               <span>Export Branch CSV</span>
             </Button>
-            <Button variant="primary" onClick={handleExportFullReport}>
+            <Button variant="secondary" onClick={handleExportMoviesReport} disabled={!sales}>
+              <FileSpreadsheet size={15} aria-hidden="true" />
+              <span>Export Film CSV</span>
+            </Button>
+            <Button variant="primary" onClick={handleExportFullReport} disabled={!sales}>
               <Download size={15} aria-hidden="true" />
               <span>Export Period Report</span>
             </Button>
@@ -163,14 +226,14 @@ export function ReportsPage() {
             Reporting Window:
           </span>
           <div className="segmented-control" role="group" aria-label="Report period">
-            {PERIODS.map((p) => (
+            {PERIODS.map((period) => (
               <button
-                key={p.key}
+                key={period.key}
                 type="button"
-                className={`segmented-btn ${period === p.key ? 'segmented-btn--active' : ''}`.trim()}
-                onClick={() => setPeriod(p.key)}
+                className={`segmented-btn ${periodKey === period.key ? 'segmented-btn--active' : ''}`.trim()}
+                onClick={() => changePeriod(period.key)}
               >
-                {p.label}
+                {period.label}
               </button>
             ))}
           </div>
@@ -183,70 +246,97 @@ export function ReportsPage() {
           <select
             id="report-branch-select"
             className="data-table-filter-select"
-            value={branchFilter}
-            onChange={(e) => setBranchFilter(e.target.value)}
+            value={branchId}
+            onChange={changeBranch}
           >
-            <option value="All">All Cinema Branches</option>
-            {cinemas.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
+            <option value="">All Cinema Branches</option>
+            {branches.map((branch) => (
+              <option key={branch.id} value={branch.id}>
+                {branch.name}
               </option>
             ))}
           </select>
         </div>
       </div>
 
-      <div className="reports-kpi-grid">
-        <div className="summary-tile">
-          <span className="summary-tile-label">Period Revenue</span>
-          <span className="summary-tile-value tabular-nums">{formatCurrency(periodTotals.revenue)}</span>
+      {listError ? (
+        <div className="data-table-error" role="alert">
+          <div className="data-table-error-title">Không tải được báo cáo</div>
+          <p className="data-table-error-text">{listError}</p>
+          <Button variant="secondary" size="sm" onClick={() => refresh(periodRef.current, branchRef.current)}>
+            <span>Thử lại</span>
+          </Button>
         </div>
-        <div className="summary-tile">
-          <span className="summary-tile-label">Period Bookings</span>
-          <span className="summary-tile-value tabular-nums">{formatNumber(periodTotals.orderCount)}</span>
-        </div>
-        <div className="summary-tile">
-          <span className="summary-tile-label">Tickets Issued</span>
-          <span className="summary-tile-value tabular-nums">{formatNumber(periodTotals.tickets)}</span>
-        </div>
-        <div className="summary-tile">
-          <span className="summary-tile-label">Avg Revenue / Booking</span>
-          <span className="summary-tile-value tabular-nums">{formatCurrency(periodTotals.avgOrder)}</span>
-        </div>
-      </div>
+      ) : null}
 
-      <div className="reports-charts-grid">
-        <div className="chart-card">
-          <div className="chart-card-header">
-            <div>
-              <h2 className="chart-card-title">
-                Revenue by Period ({PERIODS.find((p) => p.key === period)?.label || period})
-              </h2>
-              <p className="chart-card-subtitle">Comparison against prior reporting cycle</p>
+      {!listError && loading ? <div className="dashboard-state-note">Đang tải báo cáo…</div> : null}
+
+      {sales ? (
+        <>
+          <div className="reports-kpi-grid">
+            <div className="summary-tile">
+              <span className="summary-tile-label">Period Revenue ({PERIOD_LABELS[sales.period]})</span>
+              <span className="summary-tile-value tabular-nums">{formatCurrency(sales.totals.revenue)}</span>
+              <span className="summary-tile-subline tabular-nums">
+                {revenueDelta === null
+                  ? `Kỳ trước: ${formatCurrency(sales.previousTotals.revenue)}`
+                  : `${revenueDelta >= 0 ? '+' : ''}${revenueDelta}% so với kỳ trước (${formatCurrency(sales.previousTotals.revenue)})`}
+              </span>
+            </div>
+            <div className="summary-tile">
+              <span className="summary-tile-label">Confirmed Bookings</span>
+              <span className="summary-tile-value tabular-nums">{formatNumber(sales.totals.bookings)}</span>
+              <span className="summary-tile-subline tabular-nums">
+                Kỳ trước: {formatNumber(sales.previousTotals.bookings)}
+              </span>
+            </div>
+            <div className="summary-tile">
+              <span className="summary-tile-label">Tickets Issued</span>
+              <span className="summary-tile-value tabular-nums">{formatNumber(sales.totals.tickets)}</span>
+              <span className="summary-tile-subline tabular-nums">
+                Kỳ trước: {formatNumber(sales.previousTotals.tickets)}
+              </span>
+            </div>
+            <div className="summary-tile">
+              <span className="summary-tile-label">Avg Revenue / Booking</span>
+              <span className="summary-tile-value tabular-nums">{formatCurrency(sales.totals.avgBooking)}</span>
             </div>
           </div>
-          <RevenueLineChart data={selectedSeries} height={280} />
-        </div>
 
-        <div className="chart-card">
-          <div className="chart-card-header">
-            <div>
-              <h2 className="chart-card-title">Revenue by Cinema Branch</h2>
-              <p className="chart-card-subtitle">Monthly gross revenue across locations</p>
+          <div className="reports-charts-grid">
+            <div className="chart-card">
+              <div className="chart-card-header">
+                <div>
+                  <h2 className="chart-card-title">
+                    Revenue by Period ({PERIODS.find((period) => period.key === periodKey)?.label || periodKey})
+                  </h2>
+                  <p className="chart-card-subtitle">Doanh thu giao dịch thành công theo bucket kỳ</p>
+                </div>
+              </div>
+              <RevenueLineChart data={sales.series} height={280} showPrevious={false} />
+            </div>
+
+            <div className="chart-card">
+              <div className="chart-card-header">
+                <div>
+                  <h2 className="chart-card-title">Revenue by Cinema Branch</h2>
+                  <p className="chart-card-subtitle">Booking và F&B gộp theo chi nhánh</p>
+                </div>
+              </div>
+              <CinemaRevenueChart data={branchChartData} height={280} />
             </div>
           </div>
-          <CinemaRevenueChart data={cinemaPerformance} height={280} />
-        </div>
-      </div>
 
-      <DataTable
-        columns={movieColumns}
-        data={movieSalesRows}
-        searchQuery={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Filter ticket sales report by film..."
-        pageSize={6}
-      />
+          <DataTable
+            columns={movieColumns}
+            data={movieRows}
+            searchQuery={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Filter ticket sales report by film..."
+            pageSize={6}
+          />
+        </>
+      ) : null}
     </div>
   );
 }
