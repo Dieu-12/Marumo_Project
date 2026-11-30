@@ -1,5 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { loadInitialAdminDataset } from '../services/adminService.js';
+import { createContext, useCallback, useContext, useRef, useState, useSyncExternalStore } from 'react';
 import { adminApi, apiErrorMessage } from '../utils/adminApi.js';
 import { adminSessionStore } from '../utils/adminSessionStore.js';
 
@@ -10,8 +9,6 @@ function makeId(prefix) {
 }
 
 export function AdminStoreProvider({ children }) {
-  const initial = useMemo(() => loadInitialAdminDataset(), []);
-
   const generation = useRef(0);
   const dataRequests = useRef({});
   const subscribeSession = useCallback((listener) => adminSessionStore.subscribe(() => {
@@ -52,16 +49,9 @@ export function AdminStoreProvider({ children }) {
     role: session.roles.map((role) => role.code).join(', '),
     branchScope: canReadMovies || hasPermission('booking.view') || hasPermission('branch.view') ? 'Global' : (session.branchAssignments || []).filter((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view')).map((assignment) => assignment.branchId).join(', '),
   } : null;
-  const [cinemas, setCinemas] = useState(initial.cinemas);
   const [movies, setMovies] = useState([]);
   const [showtimes, setShowtimes] = useState([]);
-  const [bookings] = useState(initial.bookings);
-  const [users] = useState(initial.users);
-  const [managers, setManagers] = useState(initial.managers);
-  const [promotions, setPromotions] = useState(initial.promotions);
-  const [activities, setActivities] = useState(initial.activities);
-  const [notifications, setNotifications] = useState(initial.notifications);
-  const [revenueSeries] = useState(initial.revenueSeries);
+  const [notifications, setNotifications] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [globalSearch, setGlobalSearch] = useState('');
   const [catalogOptions, setCatalogOptions] = useState({ languages: [], formats: [], branches: [], auditoriums: [], showtimeStatuses: [] });
@@ -79,20 +69,6 @@ export function AdminStoreProvider({ children }) {
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
-
-  const logActivity = useCallback((type, title, detail) => {
-    setActivities((prev) => [
-      {
-        id: makeId('act'),
-        type,
-        title,
-        detail,
-        timestamp: 'Just now',
-      },
-      ...prev.slice(0, 14),
-    ]);
-  }, []);
-
   const restoreSession = useCallback(() => {
     adminSessionStore.restore();
   }, []);
@@ -201,48 +177,6 @@ export function AdminStoreProvider({ children }) {
       Object.values(dataRequests.current).forEach((controller) => controller.abort());
     };
   }, [session, sessionStatus, canReadMovies, canCreateShowtimes, refreshMovies, refreshShowtimes, refreshOptions]);
-
-  const saveCinema = useCallback(
-    (payload, editingId = null) => {
-      if (editingId) {
-        setCinemas((prev) =>
-          prev.map((c) => (c.id === editingId ? { ...c, ...payload } : c))
-        );
-        logActivity('admin', 'Updated cinema branch', `${payload.name} (${payload.city})`);
-        pushToast(`Updated ${payload.name}`);
-      } else {
-        const newCinema = {
-          id: makeId('cin'),
-          code: `MRM-${payload.city.slice(0, 3).toUpperCase()}-${String(cinemas.length + 1).padStart(2, '0')}`,
-          occupancyRate: payload.status === 'Active' ? 64.0 : 0,
-          monthlyRevenue: payload.status === 'Active' ? 84000 : 0,
-          monthlyBookings: payload.status === 'Active' ? 1950 : 0,
-          openedDate: new Date().toISOString().slice(0, 10),
-          formats: payload.formats?.length ? payload.formats : ['Standard', 'Dolby Atmos'],
-          ...payload,
-        };
-        setCinemas((prev) => [newCinema, ...prev]);
-        logActivity('admin', 'Added new cinema branch', `${newCinema.name} · ${newCinema.city}`);
-        pushToast(`Created ${newCinema.name}`);
-      }
-    },
-    [cinemas.length, logActivity, pushToast]
-  );
-
-  const toggleCinemaStatus = useCallback(
-    (cinemaId, nextStatus) => {
-      setCinemas((prev) =>
-        prev.map((c) => (c.id === cinemaId ? { ...c, status: nextStatus } : c))
-      );
-      const target = cinemas.find((c) => c.id === cinemaId);
-      if (target) {
-        logActivity('admin', `Cinema status changed to ${nextStatus}`, target.name);
-        pushToast(`${target.name} marked ${nextStatus}`);
-      }
-    },
-    [cinemas, logActivity, pushToast]
-  );
-
   const saveMovie = useCallback(async (payload, editingId = null) => {
     const currentGeneration = generation.current;
     try {
@@ -271,84 +205,6 @@ export function AdminStoreProvider({ children }) {
       throw error;
     }
   }, [expireSession, refreshShowtimes, pushToast]);
-
-  const saveManager = useCallback(
-    (payload, editingId = null) => {
-      const cinema = cinemas.find((c) => c.id === payload.cinemaId);
-      if (editingId) {
-        setManagers((prev) =>
-          prev.map((m) => (m.id === editingId ? { ...m, ...payload } : m))
-        );
-        logActivity('admin', 'Updated manager assignment', `${payload.name} → ${cinema?.name || 'Branch'}`);
-        pushToast(`Updated manager ${payload.name}`);
-      } else {
-        const newManager = {
-          id: makeId('mgr'),
-          lastActive: 'Just added',
-          ...payload,
-        };
-        setManagers((prev) => [newManager, ...prev]);
-        logActivity('admin', 'Added branch manager', `${newManager.name} · ${cinema?.name || ''}`);
-        pushToast(`Added manager ${newManager.name}`);
-      }
-    },
-    [cinemas, logActivity, pushToast]
-  );
-
-  const toggleManagerStatus = useCallback(
-    (managerId, nextStatus) => {
-      const target = managers.find((m) => m.id === managerId);
-      setManagers((prev) =>
-        prev.map((m) => (m.id === managerId ? { ...m, status: nextStatus } : m))
-      );
-      if (target) {
-        logActivity('admin', `Manager status set to ${nextStatus}`, target.name);
-        pushToast(`${target.name} marked ${nextStatus}`);
-      }
-    },
-    [managers, logActivity, pushToast]
-  );
-
-  const savePromotion = useCallback(
-    (payload, editingId = null) => {
-      const normalized = {
-        ...payload,
-        code: payload.code.trim().toUpperCase(),
-      };
-      if (editingId) {
-        setPromotions((prev) =>
-          prev.map((p) => (p.id === editingId ? { ...p, ...normalized } : p))
-        );
-        logActivity('admin', 'Updated promotion campaign', `${normalized.title} (${normalized.code})`);
-        pushToast(`Updated promotion ${normalized.code}`);
-      } else {
-        const newPromo = {
-          id: makeId('prm'),
-          usageCount: 0,
-          ...normalized,
-        };
-        setPromotions((prev) => [newPromo, ...prev]);
-        logActivity('admin', 'Created promotion campaign', `${newPromo.title} (${newPromo.code})`);
-        pushToast(`Created promotion ${newPromo.code}`);
-      }
-    },
-    [logActivity, pushToast]
-  );
-
-  const togglePromotionStatus = useCallback(
-    (promoId, nextStatus) => {
-      const target = promotions.find((p) => p.id === promoId);
-      setPromotions((prev) =>
-        prev.map((p) => (p.id === promoId ? { ...p, status: nextStatus } : p))
-      );
-      if (target) {
-        logActivity('admin', `Promotion ${nextStatus.toLowerCase()}`, target.code);
-        pushToast(`Promotion ${target.code} is now ${nextStatus}`);
-      }
-    },
-    [promotions, logActivity, pushToast]
-  );
-
   const markNotificationRead = useCallback((id) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
   }, []);
@@ -388,16 +244,9 @@ export function AdminStoreProvider({ children }) {
     catalogOptions,
     loadErrors,
     refreshOptions,
-    cinemas,
     movies,
     showtimes,
-    bookings,
-    users,
-    managers,
-    promotions,
-    activities,
     notifications,
-    revenueSeries,
     toasts,
     globalSearch,
     setGlobalSearch,
@@ -405,14 +254,8 @@ export function AdminStoreProvider({ children }) {
     loading,
     pushToast,
     dismissToast,
-    saveCinema,
-    toggleCinemaStatus,
     saveMovie,
     saveShowtime,
-    saveManager,
-    toggleManagerStatus,
-    savePromotion,
-    togglePromotionStatus,
     markNotificationRead,
     markAllNotificationsRead,
     refreshMovies,

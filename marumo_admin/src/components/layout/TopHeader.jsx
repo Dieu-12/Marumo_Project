@@ -34,9 +34,7 @@ export function TopHeader({ onOpenMobileMenu }) {
   const navigate = useNavigate();
   const {
     adminProfile,
-    cinemas,
     movies,
-    users,
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
@@ -72,24 +70,14 @@ export function TopHeader({ onOpenMobileMenu }) {
     if (!q) return [];
     const results = [];
 
-    cinemas.forEach((c) => {
-      if (c.name.toLowerCase().includes(q) || c.city.toLowerCase().includes(q)) {
-        results.push({ id: c.id, title: c.name, type: 'Cinema', route: '/cinemas' });
-      }
-    });
     movies.forEach((m) => {
       if (m.title.toLowerCase().includes(q) || (m.directorDisplay || '').toLowerCase().includes(q)) {
         results.push({ id: m.id, title: m.title, type: 'Movie', route: '/movies' });
       }
     });
-    users.forEach((u) => {
-      if (u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)) {
-        results.push({ id: u.id, title: u.name, type: 'Customer', route: '/users' });
-      }
-    });
 
     return results.slice(0, 7);
-  }, [globalSearch, cinemas, movies, users]);
+  }, [globalSearch, movies]);
 
   return (
     <header className="top-header" ref={attachHeader}>
@@ -122,7 +110,7 @@ export function TopHeader({ onOpenMobileMenu }) {
               setGlobalSearch(e.target.value);
               setSearchFocused(true);
             }}
-            placeholder="Search branches, movies, customers..."
+            placeholder="Search movies..."
             aria-label="Global admin search"
           />
           {globalSearch ? (
@@ -155,7 +143,7 @@ export function TopHeader({ onOpenMobileMenu }) {
                 ))
               ) : (
                 <div className="header-search-empty">
-                  No matching cinemas, movies, or users.
+                  No matching movies.
                 </div>
               )}
             </div>

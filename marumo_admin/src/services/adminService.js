@@ -1,33 +1,3 @@
-import {
-  ADMIN_PROFILE,
-  INITIAL_ACTIVITIES,
-  INITIAL_BOOKINGS,
-  INITIAL_CINEMAS,
-  INITIAL_MANAGERS,
-  INITIAL_MOVIES,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_PROMOTIONS,
-  INITIAL_SHOWTIMES,
-  INITIAL_USERS,
-  REVENUE_SERIES_BY_PERIOD,
-} from '../data/mockData.js';
-
-export function loadInitialAdminDataset() {
-  return {
-    adminProfile: { ...ADMIN_PROFILE },
-    cinemas: INITIAL_CINEMAS.map((c) => ({ ...c })),
-    movies: INITIAL_MOVIES.map((m) => ({ ...m })),
-    showtimes: INITIAL_SHOWTIMES.map((s) => ({ ...s })),
-    bookings: INITIAL_BOOKINGS.map((b) => ({ ...b })),
-    users: INITIAL_USERS.map((u) => ({ ...u })),
-    managers: INITIAL_MANAGERS.map((m) => ({ ...m })),
-    promotions: INITIAL_PROMOTIONS.map((p) => ({ ...p })),
-    activities: INITIAL_ACTIVITIES.map((a) => ({ ...a })),
-    notifications: INITIAL_NOTIFICATIONS.map((n) => ({ ...n })),
-    revenueSeries: REVENUE_SERIES_BY_PERIOD,
-  };
-}
-
 export function generateCsvContent(headers, rows) {
   const escapeCell = (val) => {
     const str = String(val ?? '');
