@@ -28,7 +28,7 @@ export default function QuickTicketBar() {
     cinemaStore.getSnapshot
   );
   const movies = useMemo(
-    () => catalog.movies.filter((movie) => movie.status === 'now-showing'),
+    () => catalog.movies.filter((movie) => movie.bookingEnabled),
     [catalog.movies]
   );
   const branches = cinemaState.branches.branches;

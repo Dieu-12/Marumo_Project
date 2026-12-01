@@ -11,27 +11,30 @@ import {
   X,
 } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
+import { useLocale } from '../../i18n/useLocale.js';
 import { apiErrorMessage } from '../../utils/adminApi.js';
 import { Button } from '../common/Button.jsx';
+import { LanguageToggle } from '../common/LanguageToggle.jsx';
 import { Modal } from '../common/Modal.jsx';
 import './TopHeader.css';
 
-const ROUTE_TITLES = {
-  '/': 'Dashboard Overview',
-  '/cinemas': 'Cinema Management',
-  '/movies': 'Movie Management',
-  '/showtimes': 'Showtimes Management',
-  '/bookings': 'Booking Management',
-  '/users': 'User Management',
-  '/managers': 'Manager Accounts',
-  '/promotions': 'Promotions Management',
-  '/reports': 'Revenue & Reports',
-  '/settings': 'System Settings',
+const ROUTE_TITLE_KEYS = {
+  '/': 'routes.dashboard',
+  '/cinemas': 'routes.cinemas',
+  '/movies': 'routes.movies',
+  '/showtimes': 'routes.showtimes',
+  '/bookings': 'routes.bookings',
+  '/users': 'routes.users',
+  '/managers': 'routes.managers',
+  '/promotions': 'routes.promotions',
+  '/reports': 'routes.reports',
+  '/settings': 'routes.settings',
 };
 
 export function TopHeader({ onOpenMobileMenu }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { locale, t, tRole } = useLocale();
   const {
     adminProfile,
     movies,
@@ -51,7 +54,15 @@ export function TopHeader({ onOpenMobileMenu }) {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
-  const pageTitle = ROUTE_TITLES[pathname] || 'Admin Panel';
+  const pageTitle = pathname.startsWith('/cinemas/')
+    ? t('routes.cinemaDetail')
+    : t(ROUTE_TITLE_KEYS[pathname] || 'routes.fallback');
+  const localizedRoles = adminProfile.roleCodes?.length
+    ? adminProfile.roleCodes.map((code) => tRole(code, code)).join(', ')
+    : adminProfile.role;
+  const accessScopeLabel = adminProfile.isGlobalScope
+    ? t('common.globalScope')
+    : adminProfile.branchScope;
 
   const attachHeader = useCallback((node) => {
     const handleOutside = (e) => {
@@ -72,7 +83,7 @@ export function TopHeader({ onOpenMobileMenu }) {
 
     movies.forEach((m) => {
       if (m.title.toLowerCase().includes(q) || (m.directorDisplay || '').toLowerCase().includes(q)) {
-        results.push({ id: m.id, title: m.title, type: 'Movie', route: '/movies' });
+        results.push({ id: m.id, title: m.title, route: '/movies' });
       }
     });
 
@@ -86,13 +97,13 @@ export function TopHeader({ onOpenMobileMenu }) {
           type="button"
           className="header-menu-btn"
           onClick={onOpenMobileMenu}
-          aria-label="Open navigation menu"
+          aria-label={t('header.openMenu')}
         >
           <Menu size={18} />
         </button>
 
         <div className="header-breadcrumb">
-          <span className="header-breadcrumb-root">MARUMO Admin</span>
+          <span className="header-breadcrumb-root">{t('header.root')}</span>
           <span className="header-breadcrumb-sep" aria-hidden="true">/</span>
           <span className="header-page-title">{pageTitle}</span>
         </div>
@@ -110,26 +121,26 @@ export function TopHeader({ onOpenMobileMenu }) {
               setGlobalSearch(e.target.value);
               setSearchFocused(true);
             }}
-            placeholder="Search movies..."
-            aria-label="Global admin search"
+            placeholder={t('header.searchPlaceholder')}
+            aria-label={t('header.searchAria')}
           />
           {globalSearch ? (
             <button
               type="button"
               className="header-search-clear"
               onClick={() => setGlobalSearch('')}
-              aria-label="Clear global search"
+              aria-label={t('header.clearSearch')}
             >
               <X size={14} />
             </button>
           ) : null}
 
           {searchFocused && globalSearch.trim() ? (
-            <div className="header-search-results" role="listbox" aria-label="Search results">
+            <div className="header-search-results" role="listbox" aria-label={t('header.searchResultsAria')}>
               {searchResults.length > 0 ? (
                 searchResults.map((item) => (
                   <button
-                    key={`${item.type}-${item.id}`}
+                    key={`movie-${item.id}`}
                     type="button"
                     className="header-search-item"
                     onClick={() => {
@@ -138,23 +149,25 @@ export function TopHeader({ onOpenMobileMenu }) {
                     }}
                   >
                     <span className="header-search-item-title">{item.title}</span>
-                    <span className="header-search-item-type">{item.type}</span>
+                    <span className="header-search-item-type">{t('header.searchTypeMovie')}</span>
                   </button>
                 ))
               ) : (
                 <div className="header-search-empty">
-                  No matching movies.
+                  {t('header.searchEmpty')}
                 </div>
               )}
             </div>
           ) : null}
         </div>
 
+        <LanguageToggle />
+
         <div className="header-popover-wrap">
           <button
             type="button"
             className="header-bell-btn"
-            aria-label={`Notifications (${unreadCount} unread)`}
+            aria-label={t('header.notificationsAria', { count: unreadCount })}
             aria-expanded={notifOpen}
             onClick={() => {
               setNotifOpen((o) => !o);
@@ -168,36 +181,40 @@ export function TopHeader({ onOpenMobileMenu }) {
           </button>
 
           {notifOpen ? (
-            <div className="header-dropdown" role="dialog" aria-label="Notifications">
+            <div className="header-dropdown" role="dialog" aria-label={t('header.notificationsDialogAria')}>
               <div className="header-dropdown-head">
-                <span className="header-dropdown-title">Operations Alerts</span>
+                <span className="header-dropdown-title">{t('header.notificationsTitle')}</span>
                 {unreadCount > 0 ? (
                   <button
                     type="button"
                     className="header-mark-read-btn"
                     onClick={markAllNotificationsRead}
                   >
-                    Mark all read
+                    {t('header.markAllRead')}
                   </button>
                 ) : null}
               </div>
               <div className="header-notif-list">
-                {notifications.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    className={`header-notif-item ${n.unread ? 'header-notif-item--unread' : ''}`.trim()}
-                    onClick={() => {
-                      markNotificationRead(n.id);
-                      setNotifOpen(false);
-                      navigate(n.route);
-                    }}
-                  >
-                    <span className="header-notif-title">{n.title}</span>
-                    <span className="header-notif-detail">{n.detail}</span>
-                    <span className="header-notif-time">{n.time}</span>
-                  </button>
-                ))}
+                {notifications.length > 0 ? (
+                  notifications.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className={`header-notif-item ${n.unread ? 'header-notif-item--unread' : ''}`.trim()}
+                      onClick={() => {
+                        markNotificationRead(n.id);
+                        setNotifOpen(false);
+                        navigate(n.route);
+                      }}
+                    >
+                      <span className="header-notif-title">{n.title}</span>
+                      <span className="header-notif-detail">{n.detail}</span>
+                      <span className="header-notif-time">{n.time}</span>
+                    </button>
+                  ))
+                ) : (
+                  <div className="header-search-empty">{t('header.notificationsEmpty')}</div>
+                )}
               </div>
             </div>
           ) : null}
@@ -207,7 +224,7 @@ export function TopHeader({ onOpenMobileMenu }) {
           <button
             type="button"
             className="header-profile-btn"
-            aria-label="Administrator profile menu"
+            aria-label={t('header.profileMenuAria')}
             aria-expanded={profileOpen}
             onClick={() => {
               setProfileOpen((o) => !o);
@@ -222,7 +239,7 @@ export function TopHeader({ onOpenMobileMenu }) {
             />
             <div className="header-profile-meta">
               <span className="header-profile-name">{adminProfile.name}</span>
-              <span className="header-profile-role">{adminProfile.role}</span>
+              <span className="header-profile-role">{localizedRoles}</span>
             </div>
             <ChevronDown size={15} color="#6B7280" aria-hidden="true" />
           </button>
@@ -246,7 +263,7 @@ export function TopHeader({ onOpenMobileMenu }) {
                   }}
                 >
                   <UserCheck size={15} aria-hidden="true" />
-                  <span>Administrator Profile</span>
+                  <span>{t('header.profileMenuItem')}</span>
                 </button>
                 <button
                   type="button"
@@ -258,7 +275,7 @@ export function TopHeader({ onOpenMobileMenu }) {
                   }}
                 >
                   <Settings size={15} aria-hidden="true" />
-                  <span>System Settings</span>
+                  <span>{t('header.settingsMenuItem')}</span>
                 </button>
                 <button
                   type="button"
@@ -270,7 +287,7 @@ export function TopHeader({ onOpenMobileMenu }) {
                   }}
                 >
                   <LogOut size={15} aria-hidden="true" />
-                  <span>Log Out</span>
+                  <span>{t('header.logoutMenuItem')}</span>
                 </button>
               </div>
             </div>
@@ -281,12 +298,12 @@ export function TopHeader({ onOpenMobileMenu }) {
       <Modal
         isOpen={profileModalOpen}
         onClose={() => setProfileModalOpen(false)}
-        title="Administrator Profile"
-        subtitle="Active system administrator credentials and regional access scope"
+        title={t('header.profileModalTitle')}
+        subtitle={t('header.profileModalSubtitle')}
         size="sm"
         footer={
           <Button variant="primary" onClick={() => setProfileModalOpen(false)}>
-            Close
+            {t('common.close')}
           </Button>
         }
       >
@@ -300,19 +317,19 @@ export function TopHeader({ onOpenMobileMenu }) {
           <div>
             <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>{adminProfile.name}</h3>
             <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>
-              {adminProfile.role}
+              {localizedRoles}
             </p>
           </div>
         </div>
         <div className="form-section">
           <div className="meta-row">
-            <strong>Email:</strong> <span>{adminProfile.email}</span>
+            <strong>{t('common.email')}:</strong> <span>{adminProfile.email}</span>
           </div>
           <div className="meta-row">
-            <strong>Access Scope:</strong> <span>{adminProfile.branchScope}</span>
+            <strong>{t('header.accessScope')}</strong> <span>{accessScopeLabel}</span>
           </div>
           <div className="meta-row">
-            <strong>Employee ID:</strong> <span className="mono-code">{String(adminProfile.id).toUpperCase()}</span>
+            <strong>{t('header.employeeId')}</strong> <span className="mono-code">{String(adminProfile.id).toUpperCase()}</span>
           </div>
         </div>
       </Modal>
@@ -320,13 +337,13 @@ export function TopHeader({ onOpenMobileMenu }) {
       <Modal
         isOpen={logoutConfirmOpen}
         onClose={() => setLogoutConfirmOpen(false)}
-        title="Sign Out of MARUMO Admin"
-        subtitle="Confirm ending your current administrative session."
+        title={t('header.logoutModalTitle')}
+        subtitle={t('header.logoutModalSubtitle')}
         size="sm"
         footer={
           <>
             <Button variant="secondary" onClick={() => setLogoutConfirmOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="danger"
@@ -336,17 +353,17 @@ export function TopHeader({ onOpenMobileMenu }) {
                   setLogoutConfirmOpen(false);
                   navigate('/login', { replace: true });
                 } catch (error) {
-                  pushToast(apiErrorMessage(error), 'error');
+                  pushToast(apiErrorMessage(error, locale), 'error');
                 }
               }}
             >
-              Sign Out
+              {t('header.signOut')}
             </Button>
           </>
         }
       >
         <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)' }}>
-          You are signed in as <strong>{adminProfile.name}</strong>. Any unsaved form changes will be discarded upon signing out.
+          {t('header.logoutModalBodyPrefix')}<strong>{adminProfile.name}</strong>{t('header.logoutModalBodySuffix')}
         </p>
       </Modal>
     </header>

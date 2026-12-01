@@ -42,7 +42,6 @@ const BOOKING_STEPS = [
   'Thanh toán',
 ];
 const MAX_SEATS = 8;
-const BOOKABLE_STATUS = 'OPEN_FOR_BOOKING';
 const EMPTY_SEAT_ENTRY = { status: 'idle', showtime: null, seats: [], error: null };
 const FNB_LOAD_ERROR = 'Không thể tải thực đơn bắp và nước.';
 
@@ -121,7 +120,7 @@ export default function BookingPage() {
   const availableShowtimes = useMemo(
     () =>
       (detail?.showtimes ?? []).filter(
-        (showtime) => showtime.status === BOOKABLE_STATUS
+        (showtime) => showtime.isBookable
       ),
     [detail]
   );
@@ -155,10 +154,9 @@ export default function BookingPage() {
     () => cinemaShowtimes.filter((showtime) => showtime.dateId === activeDateId),
     [cinemaShowtimes, activeDateId]
   );
-  const activeShowtime =
-    matchingShowtimes.find((showtime) => showtime.id === selectedShowtimeId) ??
-    matchingShowtimes[0] ??
-    null;
+  const activeShowtime = selectedShowtimeId
+    ? matchingShowtimes.find((showtime) => showtime.id === selectedShowtimeId) ?? null
+    : matchingShowtimes[0] ?? null;
   const activeCinema =
     cinemaOptions.find((cinema) => cinema.cinemaId === activeCinemaId) ?? null;
   const activeDate =
@@ -781,6 +779,12 @@ export default function BookingPage() {
               {step === 0 && (
                 <div className="booking-block">
                   <h2 className="booking-block-title">Chọn rạp, ngày và suất chiếu</h2>
+
+                  {selectedShowtimeId && !activeShowtime && (
+                    <p className="booking-step-hint" role="alert">
+                      Suất chiếu đã chọn không còn khả dụng. Vui lòng chọn lại suất chiếu.
+                    </p>
+                  )}
 
                   <div className="booking-selectors-grid">
                     <div className="form-field">

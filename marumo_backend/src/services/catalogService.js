@@ -24,6 +24,9 @@ export function createCatalogService(repository, { now = Date.now } = {}) {
     async createShowtime(input, userId) {
       return repository.createShowtime(input, userId, now());
     },
+    async updateShowtime(showtimeId, input, userId) {
+      return repository.updateShowtime(showtimeId, input, userId, now());
+    },
     async listShowtimes(query) {
       return repository.listShowtimes({ ...query, limit: query.limit + 1 });
     },

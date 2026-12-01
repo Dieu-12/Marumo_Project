@@ -48,7 +48,9 @@ export function createCatalogRouter(repository, { now = Date.now, allowedOrigins
   router.post('/movies/:movieId/versions', requireGlobalPermission('movie.create'), requireWriteProof, controller.createMovieVersion);
   router.get('/movies/:movieId/versions', requireGlobalPermission('movie.create', 'movie.update', 'showtime.create'), controller.listMovieVersions);
   router.post('/showtimes', requireGlobalPermission('showtime.create'), requireWriteProof, controller.createShowtime);
+  router.patch('/showtimes/:showtimeId', requireGlobalPermission('showtime.create'), requireWriteProof, controller.updateShowtime);
   router.get('/showtimes', requireGlobalPermission('showtime.create'), controller.listShowtimes);
+  router.get('/branches/:branchId/showtimes', requireCinemaPermissions('branch.view'), controller.listBranchShowtimes);
   router.get('/branches/options', requireCinemaPermissions('branch.view'), cinema.options);
   router.get('/branches', requireCinemaPermissions('branch.view'), cinema.list);
   router.get('/branches/:branchId', requireCinemaPermissions('branch.view'), cinema.branch);
@@ -58,5 +60,9 @@ export function createCatalogRouter(repository, { now = Date.now, allowedOrigins
   router.get('/branches/:branchId/auditoriums/:auditoriumId', requireCinemaPermissions('branch.view'), cinema.auditorium);
   router.post('/branches/:branchId/auditoriums', requireCinemaPermissions('branch.view', 'branch.update'), requireWriteProof, cinema.createAuditorium);
   router.patch('/branches/:branchId/auditoriums/:auditoriumId', requireCinemaPermissions('branch.view', 'branch.update'), requireWriteProof, cinema.updateAuditorium);
+  router.get('/branches/:branchId/auditoriums/:auditoriumId/seats', requireCinemaPermissions('branch.view'), cinema.auditoriumSeats);
+  router.patch('/branches/:branchId/auditoriums/:auditoriumId/seats', requireCinemaPermissions('branch.view', 'branch.update'), requireWriteProof, cinema.updateAuditoriumSeats);
+  router.post('/branches/:branchId/auditoriums/:auditoriumId/seats', requireCinemaPermissions('branch.view', 'branch.update'), requireWriteProof, cinema.createAuditoriumSeats);
+  router.post('/branches/:branchId/auditoriums/:auditoriumId/seats/delete', requireCinemaPermissions('branch.view', 'branch.update'), requireWriteProof, cinema.deleteAuditoriumSeats);
   return router;
 }

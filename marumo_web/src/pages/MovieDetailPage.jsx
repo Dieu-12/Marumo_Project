@@ -278,7 +278,7 @@ export default function MovieDetailPage() {
             </dl>
 
             <div className="detail-actions">
-              {!isComingSoon && (
+              {dates.length > 0 && (
                 <Link to={`/booking/${movie.id}`} className="btn btn-primary btn-lg">
                   <Ticket size={18} aria-hidden="true" />
                   <span>Đặt vé</span>
@@ -305,7 +305,7 @@ export default function MovieDetailPage() {
               Lịch chiếu
             </h2>
 
-            {isComingSoon ? (
+            {isComingSoon && dates.length === 0 ? (
               <div className="detail-empty">
                 <Calendar size={28} aria-hidden="true" />
                 <h3>Sắp mở lịch chiếu{movie.releaseLabel ? ` (${movie.releaseLabel})` : ''}</h3>
@@ -432,13 +432,14 @@ export default function MovieDetailPage() {
                             <span className="showtime-format">{format.label}</span>
                             <div className="time-slots-row">
                               {format.slots.map((slot) => (
-                                <span
+                                <Link
                                   key={slot.id}
-                                  className="time-slot-btn time-slot-btn--static tabular-nums"
-                                  aria-label={`Suất ${slot.time} tại ${row.cinemaName}, ${format.label}`}
+                                  to={`/booking/${movie.slug}?cinema=${row.cinemaId}&date=${slot.dateId}&showtime=${slot.id}`}
+                                  className="time-slot-btn tabular-nums"
+                                  aria-label={`Đặt vé suất ${slot.time} tại ${row.cinemaName}, ${format.label}`}
                                 >
                                   {slot.time}
-                                </span>
+                                </Link>
                               ))}
                             </div>
                           </div>

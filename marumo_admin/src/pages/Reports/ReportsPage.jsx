@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
+import { useLocale } from '../../i18n/useLocale.js';
 import { adminApi, apiErrorMessage } from '../../utils/adminApi.js';
 import { downloadCsvFile } from '../../services/adminService.js';
 import { formatCurrency, formatNumber } from '../../utils/formatters.js';
@@ -11,16 +12,8 @@ import { PageHeader } from '../../components/common/PageHeader.jsx';
 import { DataTable } from '../../components/tables/DataTable.jsx';
 import './ReportsPage.css';
 
-const PERIODS = [
-  { key: 'day', label: 'Daily' },
-  { key: 'week', label: 'Weekly' },
-  { key: 'month', label: 'Monthly' },
-  { key: 'year', label: 'Annual' },
-];
-
+const PERIOD_KEYS = ['day', 'week', 'month', 'year'];
 const EMPTY_BRANCHES = [];
-
-const PERIOD_LABELS = { day: 'hôm nay', week: '7 ngày qua', month: 'tháng này', year: 'năm nay' };
 
 function percentChange(current, previous) {
   if (previous <= 0) return null;
@@ -30,6 +23,7 @@ function percentChange(current, previous) {
 
 export function ReportsPage() {
   const { canReadReports, expireSession } = useAdminStore();
+  const { locale, t } = useLocale();
   const [periodKey, setPeriodKey] = useState('month');
   const [branchId, setBranchId] = useState('');
   const [branches, setBranches] = useState(EMPTY_BRANCHES);
@@ -122,41 +116,41 @@ export function ReportsPage() {
     if (!sales) return;
     downloadCsvFile(
       `marumo-revenue-report-${sales.period}.csv`,
-      ['Period Segment', 'Revenue (VND)', 'Bookings', 'Tickets Sold'],
+      [t('reports.csv.periodSegment'), t('reports.csv.revenueVnd'), t('reports.csv.bookings'), t('reports.csv.ticketsSold')],
       sales.series.map((point) => [point.label, point.revenue, point.bookings, point.tickets])
-        .concat([['Total', sales.totals.revenue, sales.totals.bookings, sales.totals.tickets]])
+        .concat([[t('reports.csv.total'), sales.totals.revenue, sales.totals.bookings, sales.totals.tickets]])
     );
-  }, [sales]);
+  }, [sales, t]);
 
   const handleExportBranchReport = useCallback(() => {
     if (!sales) return;
     downloadCsvFile(
       'marumo-branch-performance.csv',
-      ['Cinema Branch', 'Branch Code', 'Revenue (VND)', 'Confirmed Bookings'],
+      [t('reports.csv.cinemaBranch'), t('reports.csv.branchCode'), t('reports.csv.revenueVnd'), t('reports.csv.confirmedBookings')],
       sales.branchRevenue.map((row) => [row.branch.name, row.branch.code, row.revenue, row.bookings])
     );
-  }, [sales]);
+  }, [sales, t]);
 
   const handleExportMoviesReport = useCallback(() => {
     if (!sales) return;
     downloadCsvFile(
       'marumo-movie-sales.csv',
-      ['Film Title', 'Genre', 'Tickets Sold', 'Gross Box Office (VND)'],
+      [t('reports.csv.filmTitle'), t('reports.csv.genre'), t('reports.csv.ticketsSold'), t('reports.csv.grossBoxOfficeVnd')],
       sales.movies.map((row) => [row.title, row.genre ?? '', row.tickets, row.gross])
     );
-  }, [sales]);
+  }, [sales, t]);
 
   const revenueDelta = sales ? percentChange(sales.totals.revenue, sales.previousTotals.revenue) : null;
 
   const branchChartData = useMemo(
-    () => (sales ? sales.branchRevenue.map((row) => ({ name: row.branch.name, revenue: row.revenue })) : []),
+    () => (sales ? sales.branchRevenue.map((row) => ({ id: row.branch.id, name: row.branch.name, revenue: row.revenue, bookings: row.bookings })) : []),
     [sales]
   );
 
   const movieColumns = [
     {
       key: 'title',
-      label: 'Film Title',
+      label: t('reports.filmTitle'),
       render: (row) => (
         <div>
           <div style={{ fontWeight: 600 }}>{row.title}</div>
@@ -166,13 +160,13 @@ export function ReportsPage() {
     },
     {
       key: 'tickets',
-      label: 'Tickets Sold',
+      label: t('reports.ticketsSold'),
       align: 'right',
-      render: (row) => <span className="tabular-nums">{formatNumber(row.tickets)}</span>,
+      render: (row) => <span className="tabular-nums">{formatNumber(row.tickets, locale)}</span>,
     },
     {
       key: 'avgPrice',
-      label: 'Avg Ticket',
+      label: t('reports.avgTicket'),
       align: 'right',
       render: (row) => (
         <span className="tabular-nums">{formatCurrency(row.tickets > 0 ? Math.round(row.gross / row.tickets) : 0)}</span>
@@ -180,7 +174,7 @@ export function ReportsPage() {
     },
     {
       key: 'gross',
-      label: 'Gross Box Office',
+      label: t('reports.grossBoxOffice'),
       align: 'right',
       render: (row) => (
         <span className="tabular-nums" style={{ fontWeight: 600 }}>
@@ -200,21 +194,21 @@ export function ReportsPage() {
   return (
     <div ref={bindReportsPage}>
       <PageHeader
-        title="Revenue & Reports"
-        subtitle="Doanh thu, vé bán, chi nhánh và bán phim đọc trực tiếp từ SQL, xuất CSV khớp màn hình."
+        title={t('reports.title')}
+        subtitle={t('reports.subtitle')}
         actions={
           <>
             <Button variant="secondary" onClick={handleExportBranchReport} disabled={!sales}>
               <FileSpreadsheet size={15} aria-hidden="true" />
-              <span>Export Branch CSV</span>
+              <span>{t('reports.exportBranchCsv')}</span>
             </Button>
             <Button variant="secondary" onClick={handleExportMoviesReport} disabled={!sales}>
               <FileSpreadsheet size={15} aria-hidden="true" />
-              <span>Export Film CSV</span>
+              <span>{t('reports.exportFilmCsv')}</span>
             </Button>
             <Button variant="primary" onClick={handleExportFullReport} disabled={!sales}>
               <Download size={15} aria-hidden="true" />
-              <span>Export Period Report</span>
+              <span>{t('reports.exportPeriodReport')}</span>
             </Button>
           </>
         }
@@ -223,17 +217,17 @@ export function ReportsPage() {
       <div className="reports-filter-bar">
         <div className="reports-filter-group">
           <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
-            Reporting Window:
+            {t('reports.reportingWindow')}
           </span>
-          <div className="segmented-control" role="group" aria-label="Report period">
-            {PERIODS.map((period) => (
+          <div className="segmented-control" role="group" aria-label={t('reports.windowAria')}>
+            {PERIOD_KEYS.map((key) => (
               <button
-                key={period.key}
+                key={key}
                 type="button"
-                className={`segmented-btn ${periodKey === period.key ? 'segmented-btn--active' : ''}`.trim()}
-                onClick={() => changePeriod(period.key)}
+                className={`segmented-btn ${periodKey === key ? 'segmented-btn--active' : ''}`.trim()}
+                onClick={() => changePeriod(key)}
               >
-                {period.label}
+                {t(`reports.period.${key}`)}
               </button>
             ))}
           </div>
@@ -241,7 +235,7 @@ export function ReportsPage() {
 
         <div className="reports-filter-group">
           <label htmlFor="report-branch-select" style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
-            Cinema Branch:
+            {t('reports.cinemaBranch')}
           </label>
           <select
             id="report-branch-select"
@@ -249,7 +243,7 @@ export function ReportsPage() {
             value={branchId}
             onChange={changeBranch}
           >
-            <option value="">All Cinema Branches</option>
+            <option value="">{t('reports.allCinemaBranches')}</option>
             {branches.map((branch) => (
               <option key={branch.id} value={branch.id}>
                 {branch.name}
@@ -261,44 +255,48 @@ export function ReportsPage() {
 
       {listError ? (
         <div className="data-table-error" role="alert">
-          <div className="data-table-error-title">Không tải được báo cáo</div>
+          <div className="data-table-error-title">{t('reports.loadErrorTitle')}</div>
           <p className="data-table-error-text">{listError}</p>
           <Button variant="secondary" size="sm" onClick={() => refresh(periodRef.current, branchRef.current)}>
-            <span>Thử lại</span>
+            <span>{t('common.retry')}</span>
           </Button>
         </div>
       ) : null}
 
-      {!listError && loading ? <div className="dashboard-state-note">Đang tải báo cáo…</div> : null}
+      {!listError && loading ? <div className="dashboard-state-note">{t('reports.loadingNote')}</div> : null}
 
       {sales ? (
         <>
           <div className="reports-kpi-grid">
             <div className="summary-tile">
-              <span className="summary-tile-label">Period Revenue ({PERIOD_LABELS[sales.period]})</span>
+              <span className="summary-tile-label">{t('reports.periodRevenue', { period: t(`reports.periodNote.${sales.period}`) })}</span>
               <span className="summary-tile-value tabular-nums">{formatCurrency(sales.totals.revenue)}</span>
               <span className="summary-tile-subline tabular-nums">
                 {revenueDelta === null
-                  ? `Kỳ trước: ${formatCurrency(sales.previousTotals.revenue)}`
-                  : `${revenueDelta >= 0 ? '+' : ''}${revenueDelta}% so với kỳ trước (${formatCurrency(sales.previousTotals.revenue)})`}
+                  ? t('reports.previousPeriod', { value: formatCurrency(sales.previousTotals.revenue) })
+                  : t('reports.deltaVsPrevious', {
+                      sign: revenueDelta >= 0 ? '+' : '',
+                      delta: revenueDelta,
+                      previous: formatCurrency(sales.previousTotals.revenue),
+                    })}
               </span>
             </div>
             <div className="summary-tile">
-              <span className="summary-tile-label">Confirmed Bookings</span>
-              <span className="summary-tile-value tabular-nums">{formatNumber(sales.totals.bookings)}</span>
+              <span className="summary-tile-label">{t('reports.confirmedBookings')}</span>
+              <span className="summary-tile-value tabular-nums">{formatNumber(sales.totals.bookings, locale)}</span>
               <span className="summary-tile-subline tabular-nums">
-                Kỳ trước: {formatNumber(sales.previousTotals.bookings)}
+                {t('reports.previousPeriod', { value: formatNumber(sales.previousTotals.bookings, locale) })}
               </span>
             </div>
             <div className="summary-tile">
-              <span className="summary-tile-label">Tickets Issued</span>
-              <span className="summary-tile-value tabular-nums">{formatNumber(sales.totals.tickets)}</span>
+              <span className="summary-tile-label">{t('reports.ticketsIssued')}</span>
+              <span className="summary-tile-value tabular-nums">{formatNumber(sales.totals.tickets, locale)}</span>
               <span className="summary-tile-subline tabular-nums">
-                Kỳ trước: {formatNumber(sales.previousTotals.tickets)}
+                {t('reports.previousPeriod', { value: formatNumber(sales.previousTotals.tickets, locale) })}
               </span>
             </div>
             <div className="summary-tile">
-              <span className="summary-tile-label">Avg Revenue / Booking</span>
+              <span className="summary-tile-label">{t('reports.avgRevenueBooking')}</span>
               <span className="summary-tile-value tabular-nums">{formatCurrency(sales.totals.avgBooking)}</span>
             </div>
           </div>
@@ -308,9 +306,9 @@ export function ReportsPage() {
               <div className="chart-card-header">
                 <div>
                   <h2 className="chart-card-title">
-                    Revenue by Period ({PERIODS.find((period) => period.key === periodKey)?.label || periodKey})
+                    {t('reports.revenueByPeriod', { period: t(`reports.period.${periodKey}`) })}
                   </h2>
-                  <p className="chart-card-subtitle">Doanh thu giao dịch thành công theo bucket kỳ</p>
+                  <p className="chart-card-subtitle">{t('reports.revenueByPeriodSub')}</p>
                 </div>
               </div>
               <RevenueLineChart data={sales.series} height={280} showPrevious={false} />
@@ -319,8 +317,8 @@ export function ReportsPage() {
             <div className="chart-card">
               <div className="chart-card-header">
                 <div>
-                  <h2 className="chart-card-title">Revenue by Cinema Branch</h2>
-                  <p className="chart-card-subtitle">Booking và F&B gộp theo chi nhánh</p>
+                  <h2 className="chart-card-title">{t('reports.revenueByBranch')}</h2>
+                  <p className="chart-card-subtitle">{t('reports.revenueByBranchSub')}</p>
                 </div>
               </div>
               <CinemaRevenueChart data={branchChartData} height={280} />
@@ -332,7 +330,7 @@ export function ReportsPage() {
             data={movieRows}
             searchQuery={search}
             onSearchChange={setSearch}
-            searchPlaceholder="Filter ticket sales report by film..."
+            searchPlaceholder={t('reports.filterPlaceholder')}
             pageSize={6}
           />
         </>

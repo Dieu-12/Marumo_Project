@@ -166,7 +166,7 @@ export function toMovieView(dto = {}) {
     heroImage: dto.heroImage ?? null,
     heroTagline: '',
     heroDescription: synopsis,
-    bookingEnabled: dto.status === 'NOW_SHOWING',
+    bookingEnabled: Object.hasOwn(STATUS_BY_API, dto.status),
   };
 }
 

@@ -8,6 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useLocale } from '../../i18n/useLocale.js';
 import { formatCompactCurrency, formatCurrency } from '../../utils/formatters.js';
 import './Charts.css';
 
@@ -27,6 +28,7 @@ function CustomTooltip({ active, payload, label }) {
 }
 
 export function RevenueLineChart({ data, height = 280, showPrevious = true }) {
+  const { locale, t } = useLocale();
   return (
     <div className="chart-body" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
@@ -40,7 +42,7 @@ export function RevenueLineChart({ data, height = 280, showPrevious = true }) {
             tickLine={false}
           />
           <YAxis
-            tickFormatter={(v) => formatCompactCurrency(v)}
+            tickFormatter={(v) => formatCompactCurrency(v, locale)}
             tick={{ fill: '#6B7280', fontSize: 12 }}
             axisLine={false}
             tickLine={false}
@@ -56,7 +58,7 @@ export function RevenueLineChart({ data, height = 280, showPrevious = true }) {
           <Line
             type="monotone"
             dataKey="revenue"
-            name="Current Period"
+            name={t('chart.currentPeriod')}
             stroke="#E51B35"
             strokeWidth={2.5}
             dot={{ r: 3.5, fill: '#E51B35', strokeWidth: 0 }}
@@ -66,7 +68,7 @@ export function RevenueLineChart({ data, height = 280, showPrevious = true }) {
             <Line
               type="monotone"
               dataKey="previous"
-              name="Previous Period"
+              name={t('chart.previousPeriod')}
               stroke="#9CA3AF"
               strokeWidth={2}
               strokeDasharray="4 4"

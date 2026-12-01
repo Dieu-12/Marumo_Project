@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
+import { useLocale } from '../../i18n/useLocale.js';
 import { Button } from './Button.jsx';
 import { Modal } from './Modal.jsx';
 import './ConfirmDialog.css';
@@ -9,10 +10,11 @@ export function ConfirmDialog({
   onConfirm,
   title,
   message,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   tone = 'danger',
 }) {
+  const { t } = useLocale();
   return (
     <Modal
       isOpen={isOpen}
@@ -22,7 +24,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            {cancelLabel}
+            {cancelLabel ?? t('common.cancel')}
           </Button>
           <Button
             variant={tone === 'danger' ? 'danger' : 'primary'}
@@ -31,7 +33,7 @@ export function ConfirmDialog({
               onClose();
             }}
           >
-            {confirmLabel}
+            {confirmLabel ?? t('common.confirm')}
           </Button>
         </>
       }

@@ -5,6 +5,10 @@ import { MAX_BIGINT_ID } from '../constants/ids.js';
 const BRANCH_STATUSES = ['ACTIVE', 'INACTIVE', 'CLOSED'];
 const BRANCH_FIELDS = ['name', 'phone', 'email', 'description', 'status'];
 const AUDITORIUM_FIELDS = ['name', 'roomTypeId', 'formatIds', 'description', 'screenWidth', 'screenHeight', 'isActive'];
+const SEAT_STATUSES = ['ACTIVE', 'DISABLED', 'REMOVED'];
+const SEAT_CREATE_MODES = ['SINGLE', 'ROW', 'GRID'];
+const SEAT_PATCH_FIELDS = ['seatIds', 'seatTypeId', 'seatStatus', 'seatCode', 'rowLabel', 'seatNumber', 'rowPosition', 'columnPosition'];
+const SEAT_SINGLE_IDENTITY_FIELDS = ['seatCode', 'rowLabel', 'seatNumber', 'rowPosition', 'columnPosition'];
 
 function invalid(message) {
   return new HttpError(400, 'INVALID_INPUT', message);
@@ -124,4 +128,104 @@ export function parseAuditoriumInput(body, { partial = false } = {}) {
     result.isActive = body.isActive;
   } else if (!partial) result.isActive = true;
   return result;
+}
+
+function boundedInt(value, key, min, max) {
+  if (!Number.isInteger(value) || value < min || value > max) throw invalid(`${key} must be an integer between ${min} and ${max}.`);
+  return value;
+}
+
+function seatRowLabel(value) {
+  const parsed = text(value, 'rowLabel', 10);
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(parsed)) throw invalid('rowLabel must contain ASCII letters, digits, underscores or hyphens.');
+  return parsed.toUpperCase();
+}
+
+function seatIdList(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 400) throw invalid('seatIds must contain 1 to 400 IDs.');
+  const ids = value.map(parseCinemaId);
+  if (new Set(ids).size !== ids.length) throw invalid('seatIds must not contain duplicates.');
+  return ids;
+}
+
+export function formatSeatCode(rowLabel, seatNumber) {
+  const suffix = seatNumber < 10 ? `0${seatNumber}` : String(seatNumber);
+  const candidate = `${rowLabel}${suffix}`;
+  if (candidate.length > 20) throw invalid('Generated seatCode exceeds 20 characters.');
+  return candidate;
+}
+
+export function parseSeatPatchInput(body) {
+  const keys = objectFields(body, SEAT_PATCH_FIELDS);
+  if (!keys.includes('seatIds')) throw invalid('seatIds is required.');
+  const seatIds = seatIdList(body.seatIds);
+  if (seatIds.length > 1 && SEAT_SINGLE_IDENTITY_FIELDS.some((field) => field in body)) {
+    throw invalid('Seat identity and position fields require a single seat selection.');
+  }
+  const updates = {};
+  if ('seatTypeId' in body) updates.seatTypeId = intId(body.seatTypeId, 'seatTypeId');
+  if ('seatStatus' in body) {
+    if (!SEAT_STATUSES.includes(body.seatStatus)) throw invalid('seatStatus is invalid.');
+    updates.seatStatus = body.seatStatus;
+  }
+  if ('seatCode' in body) updates.seatCode = code(body.seatCode, 20);
+  if ('rowLabel' in body) updates.rowLabel = seatRowLabel(body.rowLabel);
+  if ('seatNumber' in body) updates.seatNumber = boundedInt(body.seatNumber, 'seatNumber', 1, 999);
+  if ('rowPosition' in body) updates.rowPosition = boundedInt(body.rowPosition, 'rowPosition', 0, 999);
+  if ('columnPosition' in body) updates.columnPosition = boundedInt(body.columnPosition, 'columnPosition', 0, 999);
+  if (!Object.keys(updates).length) throw invalid('At least one seat field must be provided.');
+  return { seatIds, updates };
+}
+
+export function parseSeatCreateInput(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid('Request body must be a JSON object.');
+  const mode = body.mode;
+  if (!SEAT_CREATE_MODES.includes(mode)) throw invalid('mode must be SINGLE, ROW, or GRID.');
+  if (mode === 'SINGLE') {
+    const keys = objectFields(body, ['mode', 'rowLabel', 'seatNumber', 'seatCode', 'seatTypeId', 'seatStatus', 'rowPosition', 'columnPosition']);
+    if (['rowLabel', 'seatNumber', 'seatTypeId'].some((field) => !keys.includes(field))) throw invalid('SINGLE mode requires rowLabel, seatNumber, and seatTypeId.');
+    const rowLabel = seatRowLabel(body.rowLabel);
+    const seatNumber = boundedInt(body.seatNumber, 'seatNumber', 1, 999);
+    const seatCode = 'seatCode' in body ? code(body.seatCode, 20) : formatSeatCode(rowLabel, seatNumber);
+    const seatTypeId = intId(body.seatTypeId, 'seatTypeId');
+    const seatStatus = 'seatStatus' in body ? body.seatStatus : 'ACTIVE';
+    if (!SEAT_STATUSES.includes(seatStatus)) throw invalid('seatStatus is invalid.');
+    const rowPosition = 'rowPosition' in body ? boundedInt(body.rowPosition, 'rowPosition', 0, 999) : null;
+    const columnPosition = 'columnPosition' in body ? boundedInt(body.columnPosition, 'columnPosition', 0, 999) : null;
+    return { mode, rowLabel, seatNumber, seatCode, seatTypeId, seatStatus, rowPosition, columnPosition };
+  }
+  if (mode === 'ROW') {
+    const keys = objectFields(body, ['mode', 'rowLabel', 'startSeatNumber', 'count', 'seatTypeId', 'seatStatus', 'rowPosition', 'startColumnPosition']);
+    if (['rowLabel', 'count', 'seatTypeId'].some((field) => !keys.includes(field))) throw invalid('ROW mode requires rowLabel, count, and seatTypeId.');
+    const rowLabel = seatRowLabel(body.rowLabel);
+    const startSeatNumber = 'startSeatNumber' in body ? boundedInt(body.startSeatNumber, 'startSeatNumber', 1, 999) : 1;
+    const count = boundedInt(body.count, 'count', 1, 50);
+    if (startSeatNumber + count - 1 > 999) throw invalid('Seat numbers must not exceed 999.');
+    const seatTypeId = intId(body.seatTypeId, 'seatTypeId');
+    const seatStatus = 'seatStatus' in body ? body.seatStatus : 'ACTIVE';
+    if (!SEAT_STATUSES.includes(seatStatus)) throw invalid('seatStatus is invalid.');
+    const rowPosition = 'rowPosition' in body ? boundedInt(body.rowPosition, 'rowPosition', 0, 999) : null;
+    const startColumnPosition = 'startColumnPosition' in body ? boundedInt(body.startColumnPosition, 'startColumnPosition', 0, 999) : null;
+    return { mode, rowLabel, startSeatNumber, count, seatTypeId, seatStatus, rowPosition, startColumnPosition };
+  }
+  const keys = objectFields(body, ['mode', 'rowStart', 'rowCount', 'seatsPerRow', 'startSeatNumber', 'seatTypeId']);
+  if (['rowStart', 'rowCount', 'seatsPerRow', 'seatTypeId'].some((field) => !keys.includes(field))) {
+    throw invalid('GRID mode requires rowStart, rowCount, seatsPerRow, and seatTypeId.');
+  }
+  const rowStart = seatRowLabel(body.rowStart);
+  if (!/^[A-Z]$/.test(rowStart)) throw invalid('rowStart must be a single ASCII letter A-Z.');
+  const rowCount = boundedInt(body.rowCount, 'rowCount', 1, 26);
+  if (rowStart.charCodeAt(0) + rowCount - 1 > 90) throw invalid('Generated rows must stay within A-Z.');
+  const seatsPerRow = boundedInt(body.seatsPerRow, 'seatsPerRow', 1, 40);
+  if (rowCount * seatsPerRow > 400) throw invalid('GRID mode creates at most 400 seats per request.');
+  const startSeatNumber = 'startSeatNumber' in body ? boundedInt(body.startSeatNumber, 'startSeatNumber', 1, 999) : 1;
+  if (startSeatNumber + seatsPerRow - 1 > 999) throw invalid('Seat numbers must not exceed 999.');
+  const seatTypeId = intId(body.seatTypeId, 'seatTypeId');
+  return { mode, rowStart, rowCount, seatsPerRow, startSeatNumber, seatTypeId };
+}
+
+export function parseSeatDeleteInput(body) {
+  const keys = objectFields(body, ['seatIds']);
+  if (!keys.includes('seatIds')) throw invalid('seatIds is required.');
+  return { seatIds: seatIdList(body.seatIds) };
 }

@@ -9,6 +9,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { useLocale } from '../../i18n/useLocale.js';
 import { paginateRecords, sortRecords } from '../../utils/analytics.js';
 import { Button } from '../common/Button.jsx';
 import { EmptyState } from '../common/EmptyState.jsx';
@@ -27,18 +28,19 @@ export function DataTable({
   rowKey = 'id',
   searchQuery = '',
   onSearchChange,
-  searchPlaceholder = 'Search records...',
+  searchPlaceholder,
   filters = null,
   pageSize = 6,
   isLoading = false,
   errorMessage = '',
   onRetry,
-  emptyTitle = 'No matching records',
-  emptyDescription = 'Try adjusting your search or filter criteria, or create a new record.',
+  emptyTitle,
+  emptyDescription,
   emptyAction = null,
   renderActions,
   toolbarExtra = null,
 }) {
+  const { t } = useLocale();
   const [sortKey, setSortKey] = useState(null);
   const [sortDir, setSortDir] = useState('asc');
   const [openMenuId, setOpenMenuId] = useState(null);
@@ -65,6 +67,10 @@ export function DataTable({
     }
   };
 
+  const resolvedPlaceholder = searchPlaceholder ?? t('table.searchPlaceholder');
+  const resolvedEmptyTitle = emptyTitle ?? t('table.emptyTitle');
+  const resolvedEmptyDescription = emptyDescription ?? t('table.emptyDescription');
+
   return (
     <div className="data-table-card" ref={attachTable}>
       <div className="data-table-toolbar">
@@ -76,15 +82,15 @@ export function DataTable({
               className="data-table-search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={searchPlaceholder}
-              aria-label={searchPlaceholder}
+              placeholder={resolvedPlaceholder}
+              aria-label={resolvedPlaceholder}
             />
             {searchQuery ? (
               <button
                 type="button"
                 className="data-table-clear-search"
                 onClick={() => onSearchChange('')}
-                aria-label="Clear search"
+                aria-label={t('table.clearSearch')}
               >
                 <X size={14} />
               </button>
@@ -103,18 +109,18 @@ export function DataTable({
         <TableSkeleton rows={Math.min(pageSize, 6)} />
       ) : errorMessage ? (
         <div className="data-table-error">
-          <div className="data-table-error-title">Unable to load records</div>
+          <div className="data-table-error-title">{t('table.loadErrorTitle')}</div>
           <p className="data-table-error-text">{errorMessage}</p>
           {onRetry ? (
             <Button variant="secondary" size="sm" onClick={onRetry}>
-              Retry
+              {t('common.retry')}
             </Button>
           ) : null}
         </div>
       ) : paged.totalItems === 0 ? (
         <EmptyState
-          title={emptyTitle}
-          description={emptyDescription}
+          title={resolvedEmptyTitle}
+          description={resolvedEmptyDescription}
           action={emptyAction}
         />
       ) : (
@@ -157,7 +163,7 @@ export function DataTable({
                   })}
                   {renderActions ? (
                     <th className="is-right" style={{ width: '80px' }}>
-                      Actions
+                      {t('common.actions')}
                     </th>
                   ) : null}
                 </tr>
@@ -183,7 +189,7 @@ export function DataTable({
                             <button
                               type="button"
                               className="btn-icon"
-                              aria-label={`Actions for ${row.name || row.title || row.reference || id}`}
+                              aria-label={t('table.actionsFor', { target: row.name || row.title || row.reference || id })}
                               aria-expanded={openMenuId === id}
                               onClick={() =>
                                 setOpenMenuId((prev) => (prev === id ? null : id))
@@ -196,11 +202,11 @@ export function DataTable({
                                 className={`row-action-menu ${openUpward ? 'row-action-menu--up' : ''}`.trim()}
                                 role="menu"
                               >
-                                {actions.map((act) => {
+                                {actions.map((act, actionIdx) => {
                                   const Icon = act.icon;
                                   return (
                                     <button
-                                      key={act.label}
+                                      key={act.key || `${act.label}-${actionIdx}`}
                                       type="button"
                                       role="menuitem"
                                       className={`row-action-item ${act.danger ? 'row-action-item--danger' : ''}`.trim()}
@@ -228,7 +234,11 @@ export function DataTable({
 
           <div className="data-table-footer">
             <div className="data-table-count tabular-nums">
-              Showing {paged.startIndex}–{paged.endIndex} of {paged.totalItems} records
+              {t('table.showingCount', {
+                start: paged.startIndex,
+                end: paged.endIndex,
+                total: paged.totalItems,
+              })}
             </div>
             <div className="data-table-pagination">
               <button
@@ -236,7 +246,7 @@ export function DataTable({
                 className="page-btn"
                 disabled={paged.page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                aria-label="Previous page"
+                aria-label={t('table.prevPage')}
               >
                 <ChevronLeft size={15} />
               </button>
@@ -258,7 +268,7 @@ export function DataTable({
                 className="page-btn"
                 disabled={paged.page >= paged.totalPages}
                 onClick={() => setPage((p) => Math.min(paged.totalPages, p + 1))}
-                aria-label="Next page"
+                aria-label={t('table.nextPage')}
               >
                 <ChevronRight size={15} />
               </button>

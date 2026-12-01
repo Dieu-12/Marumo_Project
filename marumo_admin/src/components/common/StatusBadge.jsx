@@ -6,34 +6,56 @@ import {
   Info,
   XCircle,
 } from 'lucide-react';
+import { normalizeStatusKey } from '../../i18n/translations.js';
+import { useLocale } from '../../i18n/useLocale.js';
 import './StatusBadge.css';
 
-const STATUS_MAP = {
-  Active: { tone: 'success', Icon: CheckCircle2 },
-  'Now Showing': { tone: 'success', Icon: CheckCircle2 },
-  Confirmed: { tone: 'info', Icon: CheckCircle2 },
-  Completed: { tone: 'success', Icon: CheckCircle2 },
-  Paid: { tone: 'success', Icon: CheckCircle2 },
-  Scheduled: { tone: 'info', Icon: Clock },
-  Upcoming: { tone: 'info', Icon: Info },
-  Pending: { tone: 'warning', Icon: Clock },
-  Maintenance: { tone: 'warning', Icon: AlertTriangle },
-  'On Leave': { tone: 'warning', Icon: Clock },
-  'Sold Out': { tone: 'warning', Icon: AlertTriangle },
-  Inactive: { tone: 'neutral', Icon: Ban },
-  Ended: { tone: 'neutral', Icon: Ban },
-  Expired: { tone: 'neutral', Icon: Ban },
-  Cancelled: { tone: 'danger', Icon: XCircle },
-  Suspended: { tone: 'danger', Icon: Ban },
+const STATUS_STYLE_MAP = {
+  ACTIVE: { tone: 'success', Icon: CheckCircle2 },
+  NOW_SHOWING: { tone: 'success', Icon: CheckCircle2 },
+  PUBLISHED: { tone: 'success', Icon: CheckCircle2 },
+  CONFIRMED: { tone: 'info', Icon: CheckCircle2 },
+  COMPLETED: { tone: 'success', Icon: CheckCircle2 },
+  SUCCESS: { tone: 'success', Icon: CheckCircle2 },
+  ISSUED: { tone: 'info', Icon: CheckCircle2 },
+  USED: { tone: 'success', Icon: CheckCircle2 },
+  READY: { tone: 'success', Icon: CheckCircle2 },
+  SCHEDULED: { tone: 'info', Icon: Clock },
+  OPEN_FOR_BOOKING: { tone: 'success', Icon: CheckCircle2 },
+  COMING_SOON: { tone: 'info', Icon: Info },
+  UPCOMING: { tone: 'info', Icon: Info },
+  PENDING: { tone: 'warning', Icon: Clock },
+  PENDING_PAYMENT: { tone: 'warning', Icon: Clock },
+  PROCESSING: { tone: 'warning', Icon: Clock },
+  PREPARING: { tone: 'warning', Icon: Clock },
+  MAINTENANCE: { tone: 'warning', Icon: AlertTriangle },
+  DELAYED: { tone: 'warning', Icon: AlertTriangle },
+  ON_LEAVE: { tone: 'warning', Icon: Clock },
+  SOLD_OUT: { tone: 'warning', Icon: AlertTriangle },
+  DRAFT: { tone: 'neutral', Icon: Clock },
+  NOT_STARTED: { tone: 'neutral', Icon: Clock },
+  INACTIVE: { tone: 'neutral', Icon: Ban },
+  ENDED: { tone: 'neutral', Icon: Ban },
+  EXPIRED: { tone: 'neutral', Icon: Ban },
+  ARCHIVED: { tone: 'neutral', Icon: Ban },
+  CLOSED: { tone: 'neutral', Icon: Ban },
+  VOIDED: { tone: 'danger', Icon: XCircle },
+  CANCELLED: { tone: 'danger', Icon: XCircle },
+  FAILED: { tone: 'danger', Icon: XCircle },
+  DISABLED: { tone: 'danger', Icon: Ban },
+  SUSPENDED: { tone: 'danger', Icon: Ban },
+  REVOKED: { tone: 'danger', Icon: Ban },
 };
 
 export function StatusBadge({ status }) {
-  const entry = STATUS_MAP[status] || { tone: 'neutral', Icon: Info };
+  const { tStatus } = useLocale();
+  const normalized = normalizeStatusKey(status);
+  const entry = STATUS_STYLE_MAP[normalized] || { tone: 'neutral', Icon: Info };
   const { tone, Icon } = entry;
   return (
     <span className={`status-badge status-badge--${tone}`}>
       <Icon size={12} strokeWidth={2.2} aria-hidden="true" />
-      <span>{status}</span>
+      <span>{tStatus(status)}</span>
     </span>
   );
 }

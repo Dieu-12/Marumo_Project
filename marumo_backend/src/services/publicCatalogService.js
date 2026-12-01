@@ -20,7 +20,9 @@ export function createPublicCatalogService(repository, { now = Date.now } = {}) 
       return repository.findPublicMovieBySlug(slug);
     },
     async listShowtimes({ movieId, from, to }) {
-      return repository.listPublicShowtimes({ movieId, from, to });
+      const at = now();
+      await repository.releaseExpiredPublicBookings({ movieId, from, to }, at);
+      return repository.listPublicShowtimes({ movieId, from, to }, at);
     },
     showtimeWindow(days) {
       const from = new Date(now());
@@ -30,7 +32,7 @@ export function createPublicCatalogService(repository, { now = Date.now } = {}) 
       return repository.releaseExpiredShowtimeBookings({ showtimeId }, now());
     },
     async showtimeSeats(showtimeId) {
-      const booking = await repository.getPublicShowtimeSeats({ showtimeId });
+      const booking = await repository.getPublicShowtimeSeats({ showtimeId }, now());
       if (!booking) throw new HttpError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found.');
       return booking;
     },

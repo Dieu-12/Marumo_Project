@@ -1,7 +1,8 @@
 import sql from 'mssql';
 import { HttpError } from '../utils/validation.js';
-import { PUBLIC_MOVIE_STATUSES, PUBLIC_SHOWTIME_STATUSES, SHOWTIME_STATUSES } from '../constants/catalog.js';
+import { PUBLIC_MOVIE_STATUSES, SHOWTIME_STATUSES } from '../constants/catalog.js';
 import { validateMovieWindow } from '../utils/catalogValidation.js';
+import { bookableShowtimeSql } from './showtimeEligibility.js';
 
 const VERSION_COLUMNS = {
   versionCode: ['version_code', sql.VarChar(50)],
@@ -284,7 +285,8 @@ const PUBLIC_SHOWTIME_SELECT = `SELECT
     s.start_at AS startAt,
     s.end_at AS endAt,
     s.base_ticket_price AS baseTicketPrice,
-    st.status_code AS status
+    st.status_code AS status,
+    CONVERT(bit, 1) AS isBookable
   FROM dbo.showtimes s
   JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
   JOIN dbo.movie_versions mv ON mv.movie_version_id = s.movie_version_id AND mv.is_active = 1
@@ -319,6 +321,7 @@ function mapPublicShowtimeRow(row) {
     endAt: row.endAt.toISOString(),
     baseTicketPrice: Number(row.baseTicketPrice),
     status: row.status,
+    isBookable: Boolean(row.isBookable),
   };
 }
 
@@ -345,7 +348,7 @@ export function createMemoryMovieRepository() {
       updatedAt: new Date(at).toISOString(),
     };
     showtimes.push(row);
-    return { ...row };
+  return { ...row };
   }
 
   return {
@@ -354,7 +357,7 @@ export function createMemoryMovieRepository() {
       validateMovieWindow(movie);
       const row = { ...movie, id: String(nextId++), createdAt: new Date(at).toISOString(), updatedAt: new Date(at).toISOString() };
       movies.set(row.id, row);
-      return { ...row };
+  return { ...row };
     },
     async findMovie(id) {
       const row = movies.get(id);
@@ -383,22 +386,13 @@ export function createMemoryMovieRepository() {
       const bookable = Date.parse(memoryStamp(row.startAt)) > at
         && (row.salesOpenAt === null || Date.parse(memoryStamp(row.salesOpenAt)) <= at)
         && (row.salesCloseAt === null || Date.parse(memoryStamp(row.salesCloseAt)) > at);
-      return { ...row, bookable };
+  return { ...row, bookable };
     },
-    async listPublicShowtimes({ movieId, from, to }) {
-      return showtimes
-        .filter((row) => versions.get(row.movieVersionId)?.movieId === movieId && PUBLIC_SHOWTIME_STATUSES.includes(row.status))
-        .filter((row) => {
-          const startAt = Date.parse(memoryStamp(row.startAt));
-          return startAt >= from.getTime() && startAt <= to.getTime();
-        })
-        .sort((a, b) => Date.parse(memoryStamp(a.startAt)) - Date.parse(memoryStamp(b.startAt)) || (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
-        .map((row) => publicShowtime(row, movieId));
+    async listPublicShowtimes() {
+      return [];
     },
-    async getPublicShowtimeSeats({ showtimeId }) {
-      const row = showtimes.find((candidate) => candidate.id === showtimeId && PUBLIC_SHOWTIME_STATUSES.includes(candidate.status));
-      if (!row) return null;
-      return { showtime: publicShowtime(row, versions.get(row.movieVersionId)?.movieId), seats: [] };
+    async getPublicShowtimeSeats() {
+      return null;
     },
     async updateMovie(id, patch, at) {
       const previous = movies.get(id);
@@ -407,7 +401,7 @@ export function createMemoryMovieRepository() {
       unique(movie, id);
       validateMovieWindow(movie);
       movies.set(id, movie);
-      return { ...movie };
+  return { ...movie };
     },
     async createMovieVersion(movieId, version, at) {
       if ([...versions.values()].some((row) => row.movieId === movieId && row.versionCode.toLowerCase() === version.versionCode.toLowerCase())) {
@@ -415,7 +409,7 @@ export function createMemoryMovieRepository() {
       }
       const row = { ...version, id: String(nextVersionId++), movieId, createdAt: new Date(at).toISOString() };
       versions.set(row.id, row);
-      return { ...row };
+  return { ...row };
     },
     async createShowtime(input, createdByUserId, at) {
       if (!versions.get(input.movieVersionId)) throw invalidReference('movieVersionId does not exist.');
@@ -424,8 +418,31 @@ export function createMemoryMovieRepository() {
       if (clash) throw showtimeOverlap();
       return storeShowtime(input, createdByUserId, at);
     },
+    async updateShowtime(showtimeId, patch, _actorUserId, at) {
+      const index = showtimes.findIndex((row) => row.id === showtimeId);
+      if (index === -1) return null;
+      const current = showtimes[index];
+      if (current.status === 'COMPLETED' && (Object.keys(patch).some((key) => key !== 'status') || patch.status !== 'COMPLETED')) {
+        throw new HttpError(409, 'SHOWTIME_TERMINAL', 'Completed showtimes cannot be modified.');
+      }
+      const next = { ...current, ...patch, updatedAt: new Date(at).toISOString() };
+      const movie = movies.get(versions.get(next.movieVersionId)?.movieId);
+      if (next.endAt <= next.startAt) throw invalidReference('endAt must be after startAt.');
+      if (movie && Date.parse(`${next.endAt}Z`) - Date.parse(`${next.startAt}Z`) < movie.durationMinutes * 60000) {
+        throw invalidReference('endAt must allow the full movie duration.');
+      }
+      if (next.salesOpenAt && next.salesCloseAt && next.salesCloseAt <= next.salesOpenAt) {
+        throw invalidReference('salesCloseAt must be after salesOpenAt.');
+      }
+      if (next.status !== 'CANCELLED') {
+        const clash = showtimes.find((row) => row.id !== showtimeId && row.auditoriumId === next.auditoriumId && row.status !== 'CANCELLED' && showtimesConflict(row, next));
+        if (clash) throw showtimeOverlap();
+      }
+      showtimes[index] = next;
+  return { ...next, statusCode: next.status, movieId: versions.get(next.movieVersionId)?.movieId, seatCount: 0 };
+    },
     async catalogOptions() {
-      return { languages: [], formats: [], branches: [], auditoriums: [], showtimeStatuses: [] };
+  return { languages: [], formats: [], branches: [], auditoriums: [], showtimeStatuses: [] };
     },
     async listMovieVersions(movieId) {
       return [...versions.values()].filter((row) => row.movieId === movieId).map((row) => ({ ...row }));
@@ -479,6 +496,20 @@ export function createSqlMovieRepository(pool) {
   ) rating`;
   const publicStatusFilter = `m.status IN (${sqlList(PUBLIC_MOVIE_STATUSES)})`;
 
+  const SHOWTIME_ENRICHED_SELECT = `${showtimeProjection('s.')},
+    CONVERT(varchar(20), mv.movie_id) AS movieId, m.title AS movieTitle,
+    mv.version_name AS versionName, b.branch_name AS branchName,
+    a.auditorium_name AS auditoriumName, f.format_name AS formatName,
+    st.status_code AS statusCode,
+    (SELECT COUNT(*) FROM dbo.showtime_seats ss WHERE ss.showtime_id = s.showtime_id) AS seatCount
+    FROM dbo.showtimes s
+    JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
+    JOIN dbo.movie_versions mv ON mv.movie_version_id = s.movie_version_id
+    JOIN dbo.movies m ON m.movie_id = mv.movie_id
+    JOIN dbo.branches b ON b.branch_id = s.branch_id
+    JOIN dbo.auditoriums a ON a.auditorium_id = s.auditorium_id
+    JOIN dbo.screening_formats f ON f.format_id = mv.format_id`;
+
   return {
     async catalogOptions() {
       const result = await pool.request().query(`
@@ -505,7 +536,7 @@ export function createSqlMovieRepository(pool) {
           FROM dbo.showtime_statuses WHERE is_active = 1 AND status_code IN (${sqlList(SHOWTIME_STATUSES)})
           ORDER BY display_order, status_id;
       `);
-      return {
+  return {
         languages: result.recordsets[0],
         formats: result.recordsets[1],
         branches: result.recordsets[2],
@@ -572,24 +603,26 @@ export function createSqlMovieRepository(pool) {
       );
       return mapPublicMovie(result.recordset[0]);
     },
-    async listPublicShowtimes({ movieId, from, to }) {
+    async listPublicShowtimes({ movieId, from, to }, at = Date.now()) {
       const result = await pool.request()
         .input('movieId', sql.BigInt, movieId)
         .input('from', sql.DateTime2, from)
         .input('to', sql.DateTime2, to)
+        .input('at', sql.DateTime2, new Date(at))
         .query(`${PUBLIC_SHOWTIME_SELECT}
           WHERE mv.movie_id = @movieId
-            AND st.status_code IN (${sqlList(PUBLIC_SHOWTIME_STATUSES)})
+            AND ${bookableShowtimeSql('@at')}
             AND s.start_at >= @from AND s.start_at <= @to
           ORDER BY s.start_at, s.showtime_id;`);
       return result.recordset.map(mapPublicShowtimeRow);
     },
-    async getPublicShowtimeSeats({ showtimeId }) {
+    async getPublicShowtimeSeats({ showtimeId }, at = Date.now()) {
       const showtimeResult = await pool.request()
         .input('showtimeId', sql.BigInt, showtimeId)
+        .input('at', sql.DateTime2, new Date(at))
         .query(`${PUBLIC_SHOWTIME_SELECT}
           WHERE s.showtime_id = @showtimeId
-            AND st.status_code IN (${sqlList(PUBLIC_SHOWTIME_STATUSES)});`);
+            AND ${bookableShowtimeSql('@at')};`);
       const showtimeRow = showtimeResult.recordset[0];
       if (!showtimeRow) return null;
       const seatResult = await pool.request()
@@ -618,7 +651,7 @@ export function createSqlMovieRepository(pool) {
           WHERE ss.showtime_id = @showtimeId
           ORDER BY COALESCE(layout_seat.row_position, 2147483647), s.row_label,
             COALESCE(layout_seat.column_position, s.seat_number), s.seat_number;`);
-      return {
+  return {
         showtime: mapPublicShowtimeRow(showtimeRow),
         seats: seatResult.recordset.map((row) => ({
           id: row.id,
@@ -759,27 +792,209 @@ export function createSqlMovieRepository(pool) {
         throw showtimeWriteError(error);
       }
     },
+    async updateShowtime(showtimeId, patch, actorUserId) {
+      const tx = new sql.Transaction(pool);
+      try {
+        await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        const existingResult = await tx.request().input('id', sql.BigInt, showtimeId).query(
+          `SELECT CONVERT(varchar(20), s.showtime_id) AS id,
+                  s.showtime_code AS showtimeCode,
+                  CONVERT(varchar(20), s.branch_id) AS branchId,
+                  CONVERT(varchar(20), s.auditorium_id) AS auditoriumId,
+                  CONVERT(varchar(20), s.movie_version_id) AS movieVersionId,
+                  s.status_id AS statusId,
+                  st.status_code AS statusCode,
+                  s.start_at AS startAt,
+                  s.end_at AS endAt,
+                  s.preparation_minutes AS preparationMinutes,
+                  s.cleanup_minutes AS cleanupMinutes,
+                  s.base_ticket_price AS baseTicketPrice,
+                  s.sales_open_at AS salesOpenAt,
+                  s.sales_close_at AS salesCloseAt,
+                  m.duration_minutes AS durationMinutes
+           FROM dbo.showtimes s WITH (UPDLOCK, HOLDLOCK)
+           JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
+           JOIN dbo.movie_versions mv ON mv.movie_version_id = s.movie_version_id
+           JOIN dbo.movies m ON m.movie_id = mv.movie_id
+           WHERE s.showtime_id = @id;`,
+        );
+        const current = existingResult.recordset[0];
+        if (!current) {
+          await tx.commit();
+          return null;
+        }
+        const modifyingFields = Object.keys(patch);
+        if (current.statusCode === 'COMPLETED' && (modifyingFields.some((key) => key !== 'status') || patch.status !== 'COMPLETED')) {
+          throw new HttpError(409, 'SHOWTIME_TERMINAL', 'Completed showtimes cannot be modified.');
+        }
+
+        const nextStartAt = patch.startAt ?? toStamp(current.startAt);
+        const nextEndAt = patch.endAt ?? toStamp(current.endAt);
+        const nextPrep = patch.preparationMinutes ?? current.preparationMinutes;
+        const nextCleanup = patch.cleanupMinutes ?? current.cleanupMinutes;
+        const nextPrice = 'baseTicketPrice' in patch ? patch.baseTicketPrice : Number(current.baseTicketPrice);
+        const nextStatus = patch.status ?? current.statusCode;
+        const nextSalesOpenAt = 'salesOpenAt' in patch ? patch.salesOpenAt : toStamp(current.salesOpenAt);
+        const nextSalesCloseAt = 'salesCloseAt' in patch ? patch.salesCloseAt : toStamp(current.salesCloseAt);
+
+        const startMs = Date.parse(`${nextStartAt}Z`);
+        const endMs = Date.parse(`${nextEndAt}Z`);
+        if (endMs <= startMs) throw invalidReference('endAt must be after startAt.');
+        if (endMs - startMs < current.durationMinutes * 60000) {
+          throw invalidReference('endAt must allow the full movie duration.');
+        }
+        if (nextSalesOpenAt && nextSalesCloseAt && nextSalesCloseAt <= nextSalesOpenAt) {
+          throw invalidReference('salesCloseAt must be after salesOpenAt.');
+        }
+
+        const statusRow = await tx.request().input('status', sql.VarChar(30), nextStatus).query(
+          `SELECT status_id FROM dbo.showtime_statuses WHERE status_code = @status AND is_active = 1;`,
+        );
+        if (!statusRow.recordset[0]) throw invalidReference('Showtime status is invalid.');
+        const nextStatusId = statusRow.recordset[0].status_id;
+
+        const priceChanged = nextPrice !== Number(current.baseTicketPrice);
+        const cancelling = nextStatus === 'CANCELLED' && current.statusCode !== 'CANCELLED';
+        const timeChanged = nextStartAt !== toStamp(current.startAt) || nextEndAt !== toStamp(current.endAt)
+          || nextPrep !== current.preparationMinutes || nextCleanup !== current.cleanupMinutes;
+
+        if (cancelling || priceChanged || timeChanged) {
+          const activeUsage = await tx.request().input('showtimeId', sql.BigInt, showtimeId).query(
+            `SELECT TOP (1) 1 AS inUse
+             FROM dbo.showtime_seats ss WITH (UPDLOCK, HOLDLOCK)
+             WHERE ss.showtime_id = @showtimeId AND ss.seat_status IN ('HELD', 'BOOKED', 'SOLD')
+             UNION ALL
+             SELECT TOP (1) 1 AS inUse
+             FROM dbo.bookings b WITH (UPDLOCK, HOLDLOCK)
+             JOIN dbo.booking_statuses bs ON bs.booking_status_id = b.booking_status_id
+             WHERE b.showtime_id = @showtimeId AND bs.status_code IN ('PENDING_PAYMENT', 'CONFIRMED');`,
+          );
+          if (activeUsage.recordset.length > 0) {
+            throw new HttpError(409, 'SHOWTIME_IN_USE', 'The showtime has active seat holds or bookings and cannot be cancelled, rescheduled, or repriced.');
+          }
+        }
+
+        if (nextStatus !== 'CANCELLED' && (timeChanged || current.statusCode === 'CANCELLED')) {
+          const busy = await tx.request()
+            .input('showtimeId', sql.BigInt, showtimeId)
+            .input('auditoriumId', sql.BigInt, current.auditoriumId)
+            .input('windowStart', sql.DateTime2, new Date(startMs - nextPrep * 60000))
+            .input('windowEnd', sql.DateTime2, new Date(endMs + nextCleanup * 60000))
+            .query(`SELECT TOP (1) 1 AS busy FROM dbo.showtimes s WITH (UPDLOCK, HOLDLOCK)
+              JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
+              WHERE s.auditorium_id = @auditoriumId AND s.showtime_id <> @showtimeId AND st.status_code <> 'CANCELLED'
+                AND DATEADD(MINUTE, s.cleanup_minutes, s.end_at) > @windowStart
+                AND DATEADD(MINUTE, -s.preparation_minutes, s.start_at) < @windowEnd;`);
+          if (busy.recordset[0]) throw showtimeOverlap();
+        }
+
+        await tx.request()
+          .input('id', sql.BigInt, showtimeId)
+          .input('statusId', sql.SmallInt, nextStatusId)
+          .input('startAt', sql.DateTime2, new Date(startMs))
+          .input('endAt', sql.DateTime2, new Date(endMs))
+          .input('preparationMinutes', sql.SmallInt, nextPrep)
+          .input('cleanupMinutes', sql.SmallInt, nextCleanup)
+          .input('baseTicketPrice', sql.Decimal(12, 2), nextPrice)
+          .input('salesOpenAt', sql.DateTime2, nextSalesOpenAt ? new Date(`${nextSalesOpenAt}Z`) : null)
+          .input('salesCloseAt', sql.DateTime2, nextSalesCloseAt ? new Date(`${nextSalesCloseAt}Z`) : null)
+          .query(`UPDATE dbo.showtimes
+            SET status_id = @statusId,
+                start_at = @startAt,
+                end_at = @endAt,
+                preparation_minutes = @preparationMinutes,
+                cleanup_minutes = @cleanupMinutes,
+                base_ticket_price = @baseTicketPrice,
+                sales_open_at = @salesOpenAt,
+                sales_close_at = @salesCloseAt,
+                updated_at = SYSUTCDATETIME()
+            WHERE showtime_id = @id;`);
+
+        if (priceChanged) {
+          await tx.request()
+            .input('showtimeId', sql.BigInt, showtimeId)
+            .input('baseTicketPrice', sql.Decimal(12, 2), nextPrice)
+            .query(`UPDATE ss
+              SET ss.base_price = @baseTicketPrice + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END,
+                  ss.final_price = @baseTicketPrice + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END,
+                  ss.updated_at = SYSUTCDATETIME()
+              FROM dbo.showtime_seats ss
+              JOIN dbo.seats s ON s.seat_id = ss.seat_id
+              JOIN dbo.seat_types stp ON stp.seat_type_id = s.seat_type_id
+              WHERE ss.showtime_id = @showtimeId
+                AND ss.seat_status IN ('AVAILABLE', 'UNAVAILABLE', 'BLOCKED');`);
+        }
+
+        const changeType = cancelling
+          ? 'CANCELLATION'
+          : current.statusCode === 'CANCELLED' && nextStatus !== 'CANCELLED'
+            ? 'RESTORATION'
+            : timeChanged
+              ? 'TIME_CHANGE'
+              : null;
+        if (changeType) {
+          await tx.request()
+            .input('showtimeId', sql.BigInt, showtimeId)
+            .input('actorUserId', sql.BigInt, actorUserId)
+            .input('changeType', sql.VarChar(30), changeType)
+            .input('oldStatusId', sql.SmallInt, current.statusId)
+            .input('newStatusId', sql.SmallInt, nextStatusId)
+            .input('oldStartAt', sql.DateTime2, current.startAt)
+            .input('newStartAt', sql.DateTime2, new Date(startMs))
+            .input('oldEndAt', sql.DateTime2, current.endAt)
+            .input('newEndAt', sql.DateTime2, new Date(endMs))
+            .input('reason', sql.NVarChar(1000), 'Admin schedule update')
+            .query(`INSERT INTO dbo.showtime_schedule_changes (
+                showtime_id, changed_by_user_id, change_type,
+                old_status_id, new_status_id,
+                old_start_at, new_start_at, old_end_at, new_end_at, change_reason
+              ) VALUES (
+                @showtimeId, @actorUserId, @changeType,
+                @oldStatusId, @newStatusId,
+                @oldStartAt, @newStartAt, @oldEndAt, @newEndAt, @reason
+              );`);
+        }
+
+        await tx.request()
+          .input('actorUserId', sql.BigInt, actorUserId)
+          .input('branchId', sql.BigInt, current.branchId)
+          .input('entityId', sql.NVarChar(100), showtimeId)
+          .input('oldValues', sql.NVarChar(sql.MAX), JSON.stringify({
+            status: current.statusCode,
+            startAt: toStamp(current.startAt),
+            endAt: toStamp(current.endAt),
+            preparationMinutes: current.preparationMinutes,
+            cleanupMinutes: current.cleanupMinutes,
+            baseTicketPrice: Number(current.baseTicketPrice),
+          }))
+          .input('newValues', sql.NVarChar(sql.MAX), JSON.stringify({
+            status: nextStatus,
+            startAt: nextStartAt,
+            endAt: nextEndAt,
+            preparationMinutes: nextPrep,
+            cleanupMinutes: nextCleanup,
+            baseTicketPrice: nextPrice,
+          }))
+          .query(`INSERT INTO dbo.audit_logs (user_id, branch_id, action_code, entity_type, entity_id, old_values, new_values)
+            VALUES (@actorUserId, @branchId, 'SHOWTIME_UPDATE', 'showtimes', @entityId, @oldValues, @newValues);`);
+
+        const row = await tx.request().input('id', sql.BigInt, showtimeId)
+          .query(`SELECT ${SHOWTIME_ENRICHED_SELECT} WHERE s.showtime_id = @id;`);
+        await tx.commit();
+        return mapShowtime(row.recordset[0]);
+      } catch (error) {
+        await tx.rollback().catch(() => {});
+        throw showtimeWriteError(error);
+      }
+    },
     async listShowtimes({ after, limit, branchId, movieId }) {
       const result = await pool.request()
         .input('after', sql.BigInt, after).input('limit', sql.Int, limit)
-        .input('branchId', sql.BigInt, branchId).input('movieId', sql.BigInt, movieId).query(
-        `SELECT TOP (@limit) ${showtimeProjection('s.')},
-         CONVERT(varchar(20), mv.movie_id) AS movieId, m.title AS movieTitle,
-         mv.version_name AS versionName, b.branch_name AS branchName,
-         a.auditorium_name AS auditoriumName, f.format_name AS formatName,
-         st.status_code AS statusCode,
-         (SELECT COUNT(*) FROM dbo.showtime_seats ss WHERE ss.showtime_id = s.showtime_id) AS seatCount
-         FROM dbo.showtimes s
-         JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
-         JOIN dbo.movie_versions mv ON mv.movie_version_id = s.movie_version_id
-         JOIN dbo.movies m ON m.movie_id = mv.movie_id
-         JOIN dbo.branches b ON b.branch_id = s.branch_id
-         JOIN dbo.auditoriums a ON a.auditorium_id = s.auditorium_id
-         JOIN dbo.screening_formats f ON f.format_id = mv.format_id
+        .input('branchId', sql.BigInt, branchId).input('movieId', sql.BigInt, movieId)
+        .query(`SELECT TOP (@limit) ${SHOWTIME_ENRICHED_SELECT}
          WHERE s.showtime_id > @after AND (@branchId IS NULL OR s.branch_id = @branchId)
            AND (@movieId IS NULL OR mv.movie_id = @movieId)
-         ORDER BY s.showtime_id;`,
-      );
+         ORDER BY s.showtime_id;`);
       return result.recordset.map(mapShowtime);
     },
   };

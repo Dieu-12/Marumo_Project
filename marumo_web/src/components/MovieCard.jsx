@@ -67,7 +67,7 @@ export default function MovieCard({ movie, cinemaId = '' }) {
         </div>
 
         <div className="movie-card-actions">
-          {isComingSoon ? (
+          {isComingSoon && !canBook ? (
             <button
               type="button"
               className="btn btn-outline"

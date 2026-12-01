@@ -90,9 +90,8 @@ export function createCatalogStore(fetchImpl) {
     return moviesRequest;
   };
 
-  const loadDetail = (slug, force) => {
+  const loadDetail = (slug) => {
     const current = detailOf(slug);
-    if (!force && current.status === 'ready') return Promise.resolve(current);
 
     const pending = detailRequests.get(slug);
     if (pending) return pending;
@@ -110,7 +109,7 @@ export function createCatalogStore(fetchImpl) {
     const promise = (async () => {
       const [moviePayload, showtimePayload] = await Promise.all([
         requestJson(request, moviePath),
-        requestJson(request, `${moviePath}/showtimes?days=3`),
+        requestJson(request, `${moviePath}/showtimes?days=12`),
       ]);
       if (!moviePayload?.movie) {
         throw requestError('Phản hồi thông tin phim không hợp lệ.');
@@ -170,10 +169,10 @@ export function createCatalogStore(fetchImpl) {
       return loadMovies(true);
     },
     loadDetail(slug) {
-      return loadDetail(slug, false);
+      return loadDetail(slug);
     },
     reloadDetail(slug) {
-      return loadDetail(slug, true);
+      return loadDetail(slug);
     },
   };
 }

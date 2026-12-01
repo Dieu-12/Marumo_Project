@@ -1,6 +1,7 @@
+import { translate } from '../i18n/translations.js';
 import { adminApi, apiErrorMessage } from './adminApi.js';
 
-let snapshot = { status: 'loading', session: null, error: '' };
+let snapshot = { status: 'loading', session: null, error: '', errorObject: null };
 const listeners = new Set();
 let requestToken = 0;
 let authMutation = false;
@@ -18,19 +19,19 @@ async function restore() {
   const controller = new AbortController();
   const pending = { controller, promise: null };
   restoreRequest = pending;
-  publish({ status: 'loading', session: null, error: '' });
+  publish({ status: 'loading', session: null, error: '', errorObject: null });
   pending.promise = (async () => {
     try {
       const session = await adminApi.auth.session({ signal: controller.signal });
       if (token !== requestToken) return;
-      publish({ status: 'authenticated', session, error: '' });
+      publish({ status: 'authenticated', session, error: '', errorObject: null });
     } catch (error) {
       if (token !== requestToken) return;
       if (error.status === 401) {
-        publish({ status: 'anonymous', session: null, error: '' });
+        publish({ status: 'anonymous', session: null, error: '', errorObject: null });
         return;
       }
-      publish({ status: 'error', session: null, error: apiErrorMessage(error) });
+      publish({ status: 'error', session: null, error: apiErrorMessage(error), errorObject: error });
     } finally {
       if (restoreRequest === pending) restoreRequest = null;
     }
@@ -39,17 +40,21 @@ async function restore() {
 }
 
 async function signIn(email, password) {
-  if (authMutation) throw new Error('Đang xử lý đăng nhập hoặc đăng xuất. Vui lòng chờ kết quả.');
+  if (authMutation) throw new Error(translate('auth.concurrentMutation'));
   authMutation = true;
   const token = ++requestToken;
   restoreRequest?.controller.abort();
   restoreRequest = null;
   try {
     const session = await adminApi.auth.login(email, password);
-    if (token === requestToken) publish({ status: 'authenticated', session, error: '' });
+    if (token === requestToken) publish({ status: 'authenticated', session, error: '', errorObject: null });
     return session;
   } catch (error) {
-    if (token === requestToken && (error.outcomeUnknown || snapshot.status === 'loading')) publish({ status: 'error', session: null, error: 'Chưa xác nhận được phiên đăng nhập. Kiểm tra phiên trước khi thử lại.' });
+    if (token === requestToken && (error.outcomeUnknown || snapshot.status === 'loading')) {
+      const sessionFailure = new Error(translate('auth.loginUncertain'));
+      sessionFailure.messageKey = 'auth.loginUncertain';
+      publish({ status: 'error', session: null, error: sessionFailure.message, errorObject: sessionFailure });
+    }
     throw error;
   } finally {
     authMutation = false;
@@ -57,7 +62,7 @@ async function signIn(email, password) {
 }
 
 async function signOut() {
-  if (authMutation) throw new Error('Đang xử lý đăng nhập hoặc đăng xuất. Vui lòng chờ kết quả.');
+  if (authMutation) throw new Error(translate('auth.concurrentMutation'));
   authMutation = true;
   const token = ++requestToken;
   restoreRequest?.controller.abort();
@@ -67,11 +72,15 @@ async function signOut() {
       await adminApi.auth.logout();
     } catch (error) {
       if (error.status !== 401) {
-        if (token === requestToken && (error.outcomeUnknown || snapshot.status === 'loading')) publish({ status: 'error', session: null, error: 'Chưa xác nhận được kết quả đăng xuất. Kiểm tra phiên trước khi thử lại.' });
+        if (token === requestToken && (error.outcomeUnknown || snapshot.status === 'loading')) {
+          const sessionFailure = new Error(translate('auth.logoutUncertain'));
+          sessionFailure.messageKey = 'auth.logoutUncertain';
+          publish({ status: 'error', session: null, error: sessionFailure.message, errorObject: sessionFailure });
+        }
         throw error;
       }
     }
-    if (token === requestToken) publish({ status: 'anonymous', session: null, error: '' });
+    if (token === requestToken) publish({ status: 'anonymous', session: null, error: '', errorObject: null });
   } finally {
     authMutation = false;
   }
@@ -81,7 +90,7 @@ function expire() {
   requestToken += 1;
   restoreRequest?.controller.abort();
   restoreRequest = null;
-  publish({ status: 'anonymous', session: null, error: '' });
+  publish({ status: 'anonymous', session: null, error: '', errorObject: null });
 }
 
 restore();

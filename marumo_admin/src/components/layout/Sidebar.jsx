@@ -16,34 +16,35 @@ import {
 } from 'lucide-react';
 import './Sidebar.css';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
+import { useLocale } from '../../i18n/useLocale.js';
 
 const NAV_GROUPS = [
   {
-    label: 'Overview',
-    items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }],
+    labelKey: 'sidebar.group.overview',
+    items: [{ to: '/', labelKey: 'sidebar.item.dashboard', icon: LayoutDashboard, end: true }],
   },
   {
-    label: 'Cinema Operations',
+    labelKey: 'sidebar.group.operations',
     items: [
-      { to: '/cinemas', label: 'Cinema Management', icon: Building2 },
-      { to: '/movies', label: 'Movie Management', icon: Film },
-      { to: '/showtimes', label: 'Showtimes', icon: CalendarClock },
-      { to: '/bookings', label: 'Booking Management', icon: Ticket },
+      { to: '/cinemas', labelKey: 'sidebar.item.cinemas', icon: Building2 },
+      { to: '/movies', labelKey: 'sidebar.item.movies', icon: Film },
+      { to: '/showtimes', labelKey: 'sidebar.item.showtimes', icon: CalendarClock },
+      { to: '/bookings', labelKey: 'sidebar.item.bookings', icon: Ticket },
     ],
   },
   {
-    label: 'Accounts & Growth',
+    labelKey: 'sidebar.group.accounts',
     items: [
-      { to: '/users', label: 'User Management', icon: Users },
-      { to: '/managers', label: 'Manager Accounts', icon: ShieldCheck },
-      { to: '/promotions', label: 'Promotions', icon: Tag },
+      { to: '/users', labelKey: 'sidebar.item.users', icon: Users },
+      { to: '/managers', labelKey: 'sidebar.item.managers', icon: ShieldCheck },
+      { to: '/promotions', labelKey: 'sidebar.item.promotions', icon: Tag },
     ],
   },
   {
-    label: 'Finance & System',
+    labelKey: 'sidebar.group.finance',
     items: [
-      { to: '/reports', label: 'Revenue & Reports', icon: BarChart3 },
-      { to: '/settings', label: 'System Settings', icon: Settings },
+      { to: '/reports', labelKey: 'sidebar.item.reports', icon: BarChart3 },
+      { to: '/settings', labelKey: 'sidebar.item.settings', icon: Settings },
     ],
   },
 ];
@@ -55,6 +56,7 @@ export function Sidebar({
   onCloseMobile,
 }) {
   const { hasPermission, canReadCinemas, canReadMovies, canReadBookings, canReadUsers, canReadManagers, canReadPromotions, canReadReports, canReadSettings } = useAdminStore();
+  const { t } = useLocale();
   return (
     <>
       <div
@@ -66,14 +68,14 @@ export function Sidebar({
         className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''} ${
           mobileOpen ? 'sidebar--mobile-open' : ''
         }`.trim()}
-        aria-label="Primary navigation"
+        aria-label={t('sidebar.navAria')}
       >
         <div className="sidebar-brand">
           <NavLink
             to="/"
             className="sidebar-logo-link"
             onClick={onCloseMobile}
-            aria-label="MARUMO Admin Dashboard"
+            aria-label={t('sidebar.logoAria')}
           >
             <span className="sidebar-logo-mark" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
@@ -93,7 +95,7 @@ export function Sidebar({
             type="button"
             className="sidebar-mobile-close"
             onClick={onCloseMobile}
-            aria-label="Close navigation menu"
+            aria-label={t('sidebar.closeMenu')}
           >
             <X size={18} />
           </button>
@@ -101,23 +103,24 @@ export function Sidebar({
 
         <nav className="sidebar-nav">
           {NAV_GROUPS.map((group) => (
-            <div key={group.label} className="sidebar-group">
-              <div className="sidebar-group-label">{group.label}</div>
+            <div key={group.labelKey} className="sidebar-group">
+              <div className="sidebar-group-label">{t(group.labelKey)}</div>
               {group.items.filter((item) => (item.to !== '/' || canReadReports) && (item.to !== '/reports' || canReadReports) && (item.to !== '/cinemas' || canReadCinemas) && (item.to !== '/showtimes' || hasPermission('showtime.create')) && (item.to !== '/movies' || canReadMovies) && (item.to !== '/bookings' || canReadBookings) && (item.to !== '/users' || canReadUsers) && (item.to !== '/managers' || canReadManagers) && (item.to !== '/promotions' || canReadPromotions) && (item.to !== '/settings' || canReadSettings)).map((item) => {
                 const Icon = item.icon;
+                const label = t(item.labelKey);
                 return (
                   <NavLink
                     key={item.to}
                     to={item.to}
                     end={item.end}
                     onClick={onCloseMobile}
-                    title={collapsed ? item.label : undefined}
+                    title={collapsed ? label : undefined}
                     className={({ isActive }) =>
                       `sidebar-link ${isActive ? 'sidebar-link--active' : ''}`.trim()
                     }
                   >
                     <Icon size={18} className="sidebar-link-icon" aria-hidden="true" />
-                    <span className="sidebar-link-label">{item.label}</span>
+                    <span className="sidebar-link-label">{label}</span>
                   </NavLink>
                 );
               })}
@@ -130,14 +133,14 @@ export function Sidebar({
             type="button"
             className="sidebar-collapse-btn"
             onClick={onToggleCollapse}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? t('sidebar.expand') : t('sidebar.collapse')}
           >
             {collapsed ? (
               <ChevronRight size={16} aria-hidden="true" />
             ) : (
               <>
                 <ChevronLeft size={16} aria-hidden="true" />
-                <span>Collapse Sidebar</span>
+                <span>{t('sidebar.collapseLabel')}</span>
               </>
             )}
           </button>

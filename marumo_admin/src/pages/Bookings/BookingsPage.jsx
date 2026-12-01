@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Download, Eye, RefreshCw, XCircle } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
+import { useLocale } from '../../i18n/useLocale.js';
 import { adminApi, apiErrorMessage } from '../../utils/adminApi.js';
-import { formatCurrency } from '../../utils/formatters.js';
+import { formatCurrency, formatDateTime, formatNumber } from '../../utils/formatters.js';
 import { Button } from '../../components/common/Button.jsx';
 import { Modal } from '../../components/common/Modal.jsx';
 import { PageHeader } from '../../components/common/PageHeader.jsx';
@@ -11,14 +12,6 @@ import { DataTable } from '../../components/tables/DataTable.jsx';
 import './BookingsPage.css';
 
 const EMPTY_OPTIONS = { branches: [], bookingStatuses: [], paymentStatuses: [] };
-const PAYMENT_LABELS = { NOT_STARTED: 'Chưa khởi tạo', PENDING: 'Chờ thanh toán', PROCESSING: 'Đang xử lý', SUCCESS: 'Thành công', FAILED: 'Thất bại', EXPIRED: 'Hết hạn', CANCELLED: 'Đã hủy' };
-
-function dateTime(value) {
-  if (!value) return '—';
-  const parsed = new Date(value);
-  if (!Number.isFinite(parsed.getTime())) return '—';
-  return new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(parsed);
-}
 
 function csvText(value) {
   const text = String(value ?? '');
@@ -43,6 +36,7 @@ function ReceiptRow({ label, value, total = false }) {
 
 export function BookingsPage() {
   const { session, canReadBookings, expireSession, pushToast } = useAdminStore();
+  const { locale, t, tStatus } = useLocale();
   const [bookings, setBookings] = useState([]);
   const [options, setOptions] = useState(EMPTY_OPTIONS);
   const [loading, setLoading] = useState(true);
@@ -151,7 +145,7 @@ export function BookingsPage() {
     if (cancelling || pendingCancel || !cancelTarget?.canCancel) return;
     const trimmedReason = reason.trim();
     if (!trimmedReason || trimmedReason.length > 1000) {
-      setCancelError('Vui lòng nhập lý do hủy từ 1 đến 1.000 ký tự.');
+      setCancelError(t('bookings.cancelReasonInvalid'));
       return;
     }
     const epoch = generation.current;
@@ -170,7 +164,7 @@ export function BookingsPage() {
       setDetail((previous) => previous?.id === bookingId ? { id: bookingId, loading: false, error: '', booking: data.booking } : previous);
       setCancelTarget(null);
       setReason('');
-      pushToast(`Đã hủy booking ${data.booking.code}.`);
+      pushToast(t('bookings.toastCancelled', { code: data.booking.code }));
     } catch (error) {
       if (epoch !== generation.current) return;
       setCancelError(apiErrorMessage(error));
@@ -199,10 +193,10 @@ export function BookingsPage() {
       if (current.status === 'CANCELLED') {
         setCancelTarget(null);
         setReason('');
-        pushToast(`Booking ${current.code} đã được hủy trên máy chủ.`);
+        pushToast(t('bookings.toastCancelledOnServer', { code: current.code }));
       } else {
         setCancelTarget(current);
-        setCancelError(current.canCancel ? 'Đã kiểm tra booking trên máy chủ. Có thể thử hủy lại.' : 'Booking hiện không thể hủy. Hãy đóng hộp thoại và xem chi tiết mới nhất.');
+        setCancelError(t(current.canCancel ? 'bookings.checkStillCancellable' : 'bookings.checkNotCancellable'));
       }
     } catch (error) {
       if (epoch !== generation.current) return;
@@ -217,77 +211,113 @@ export function BookingsPage() {
     const query = search.trim().toLowerCase();
     return bookings.filter((booking) => (!statusFilter || booking.status === statusFilter) && (!paymentFilter || booking.paymentStatus === paymentFilter) && (!branchFilter || booking.branchId === branchFilter) && [booking.code, booking.customerName, booking.customerEmail, booking.customerPhone, booking.movie.title].some((value) => String(value ?? '').toLowerCase().includes(query)));
   }, [bookings, search, statusFilter, paymentFilter, branchFilter]);
-  const statusName = (status) => options.bookingStatuses.find((item) => item.code === status)?.name || status;
   const money = (booking, amount) => formatCurrency(amount, booking.currencyCode);
+  const dateTime = (value) => formatDateTime(value, locale);
 
   function exportBookings() {
-    downloadBookingCsv(['Code', 'Customer', 'Email', 'Phone', 'Branch', 'Auditorium', 'Movie', 'Start At UTC', 'Seats', 'Issued Tickets', 'Ticket Total', 'Food Total', 'Grand Total', 'Currency', 'Booking Status', 'Payment Status', 'Payment Method', 'Points Redeemed', 'Created At UTC'], filtered.map((booking) => [booking.code, booking.customerName, booking.customerEmail, booking.customerPhone, booking.showtime.branchName, booking.showtime.auditoriumName, booking.movie.title, booking.showtime.startAt, booking.seatCount, booking.ticketCount, booking.totalAmount, booking.fnbTotalAmount, booking.grandTotalAmount, booking.currencyCode, booking.status, booking.paymentStatus, booking.paymentMethod, booking.pointsRedeemed, booking.createdAt]));
-    pushToast(`Đã xuất ${filtered.length} booking đang hiển thị sau bộ lọc.`);
+    downloadBookingCsv(
+      [
+        t('bookings.csv.code'),
+        t('bookings.csv.customer'),
+        t('common.email'),
+        t('bookings.csv.phone'),
+        t('bookings.csv.branch'),
+        t('bookings.csv.auditorium'),
+        t('bookings.csv.movie'),
+        t('bookings.csv.startAtUtc'),
+        t('bookings.csv.seats'),
+        t('bookings.csv.issuedTickets'),
+        t('bookings.csv.ticketTotal'),
+        t('bookings.csv.foodTotal'),
+        t('bookings.csv.grandTotal'),
+        t('bookings.csv.currency'),
+        t('bookings.csv.bookingStatus'),
+        t('bookings.csv.paymentStatus'),
+        t('bookings.csv.paymentMethod'),
+        t('bookings.csv.pointsRedeemed'),
+        t('bookings.csv.createdAtUtc'),
+      ],
+      filtered.map((booking) => [booking.code, booking.customerName, booking.customerEmail, booking.customerPhone, booking.showtime.branchName, booking.showtime.auditoriumName, booking.movie.title, booking.showtime.startAt, booking.seatCount, booking.ticketCount, booking.totalAmount, booking.fnbTotalAmount, booking.grandTotalAmount, booking.currencyCode, booking.status, booking.paymentStatus, booking.paymentMethod, booking.pointsRedeemed, booking.createdAt])
+    );
+    pushToast(t('bookings.toastExported', { count: filtered.length }));
   }
 
   const columns = [
-    { key: 'code', label: 'Reference', sortable: true, sortKey: 'code', render: (booking) => <div><div className="mono-code" style={{ fontWeight: 600 }}>{booking.code}</div><div className="meta-row">{dateTime(booking.createdAt)}</div></div> },
-    { key: 'customerName', label: 'Customer', sortable: true, sortKey: 'customerName', render: (booking) => <div>{booking.customerName || '—'}<div className="meta-row">{booking.customerEmail || '—'}</div></div> },
-    { key: 'movieTitle', label: 'Movie & Branch', render: (booking) => <div>{booking.movie.title}<div className="meta-row">{booking.showtime.branchName} · {booking.showtime.auditoriumName}</div><div className="meta-row">{dateTime(booking.showtime.startAt)}</div></div> },
-    { key: 'seatCount', label: 'Seats / Tickets', align: 'right', sortable: true, sortKey: 'seatCount', render: (booking) => <div className="tabular-nums">{booking.seatCount} seats<div className="meta-row">{booking.ticketCount} issued tickets</div></div> },
-    { key: 'grandTotalAmount', label: 'Total', align: 'right', sortable: true, sortKey: 'grandTotalAmount', render: (booking) => <strong className="tabular-nums">{money(booking, booking.grandTotalAmount)}</strong> },
-    { key: 'status', label: 'Booking', sortable: true, sortKey: 'status', render: (booking) => <StatusBadge status={statusName(booking.status)} /> },
-    { key: 'paymentStatus', label: 'Payment', sortable: true, sortKey: 'paymentStatus', render: (booking) => <StatusBadge status={PAYMENT_LABELS[booking.paymentStatus] || booking.paymentStatus} /> },
+    { key: 'code', label: t('bookings.colReference'), sortable: true, sortKey: 'code', render: (booking) => <div><div className="mono-code" style={{ fontWeight: 600 }}>{booking.code}</div><div className="meta-row">{dateTime(booking.createdAt)}</div></div> },
+    { key: 'customerName', label: t('bookings.colCustomer'), sortable: true, sortKey: 'customerName', render: (booking) => <div>{booking.customerName || '—'}<div className="meta-row">{booking.customerEmail || '—'}</div></div> },
+    { key: 'movieTitle', label: t('bookings.colMovieBranch'), render: (booking) => <div>{booking.movie.title}<div className="meta-row">{booking.showtime.branchName} · {booking.showtime.auditoriumName}</div><div className="meta-row">{dateTime(booking.showtime.startAt)}</div></div> },
+    { key: 'seatCount', label: t('bookings.colSeatsTickets'), align: 'right', sortable: true, sortKey: 'seatCount', render: (booking) => <div className="tabular-nums">{t('bookings.seatsCount', { count: booking.seatCount })}<div className="meta-row">{t('bookings.ticketsIssuedCount', { count: booking.ticketCount })}</div></div> },
+    { key: 'grandTotalAmount', label: t('bookings.colTotal'), align: 'right', sortable: true, sortKey: 'grandTotalAmount', render: (booking) => <strong className="tabular-nums">{money(booking, booking.grandTotalAmount)}</strong> },
+    { key: 'status', label: t('bookings.colBooking'), sortable: true, sortKey: 'status', render: (booking) => <StatusBadge status={booking.status} /> },
+    { key: 'paymentStatus', label: t('bookings.colPayment'), sortable: true, sortKey: 'paymentStatus', render: (booking) => <StatusBadge status={booking.paymentStatus} /> },
   ];
   const booking = detail?.booking;
 
-  if (!canReadBookings) return <p role="alert">Bạn không có quyền xem booking.</p>;
+  if (!canReadBookings) return <p role="alert">{t('bookings.noPermission')}</p>;
 
   return <div ref={bindBookingsPage}>
-    <PageHeader title="Booking Management" subtitle="Inspect SQL bookings in your permitted branches. Cancellation is available only for unpaid bookings awaiting payment. Times use Vietnam time (UTC+07:00)." actions={<><Button variant="secondary" onClick={refresh} disabled={loading}><RefreshCw size={15} aria-hidden="true" /> Refresh</Button><Button variant="secondary" onClick={exportBookings} disabled={loading || Boolean(listError) || !filtered.length}><Download size={15} aria-hidden="true" /> Export CSV</Button></>} />
-    <DataTable columns={columns} data={filtered} searchQuery={search} onSearchChange={setSearch} searchPlaceholder="Search reference, customer, phone, or movie..." isLoading={loading} errorMessage={listError} onRetry={refresh} filters={<>
-      <select className="data-table-filter-select" aria-label="Filter by branch" value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)}><option value="">All Permitted Branches</option>{options.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>
-      <select className="data-table-filter-select" aria-label="Filter by booking status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">All Booking Statuses</option>{options.bookingStatuses.map((status) => <option key={status.code} value={status.code}>{status.name}</option>)}</select>
-      <select className="data-table-filter-select" aria-label="Filter by payment status" value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value)}><option value="">All Payment Statuses</option>{options.paymentStatuses.map((status) => <option key={status} value={status}>{PAYMENT_LABELS[status] || status}</option>)}</select>
-    </>} emptyAction={<Button variant="secondary" size="sm" onClick={() => { setSearch(''); setStatusFilter(''); setPaymentFilter(''); setBranchFilter(''); }}>Reset Filters</Button>} renderActions={(row) => [
-      { label: 'Booking Details', icon: Eye, onClick: () => openDetail(row.id) },
-      ...(row.canCancel ? [{ label: 'Cancel Booking', icon: XCircle, danger: true, onClick: () => openCancel(row) }] : []),
+    <PageHeader title={t('bookings.title')} subtitle={t('bookings.subtitle')} actions={<><Button variant="secondary" onClick={refresh} disabled={loading}><RefreshCw size={15} aria-hidden="true" /> {t('common.refresh')}</Button><Button variant="secondary" onClick={exportBookings} disabled={loading || Boolean(listError) || !filtered.length}><Download size={15} aria-hidden="true" /> {t('bookings.exportCsv')}</Button></>} />
+    <DataTable columns={columns} data={filtered} searchQuery={search} onSearchChange={setSearch} searchPlaceholder={t('bookings.searchPlaceholder')} isLoading={loading} errorMessage={listError} onRetry={refresh} filters={<>
+      <select className="data-table-filter-select" aria-label={t('bookings.filterBranchAria')} value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)}><option value="">{t('bookings.allPermittedBranches')}</option>{options.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>
+      <select className="data-table-filter-select" aria-label={t('bookings.filterStatusAria')} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">{t('bookings.allBookingStatuses')}</option>{options.bookingStatuses.map((status) => <option key={status.code} value={status.code}>{tStatus(status.code)}</option>)}</select>
+      <select className="data-table-filter-select" aria-label={t('bookings.filterPaymentAria')} value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value)}><option value="">{t('bookings.allPaymentStatuses')}</option>{options.paymentStatuses.map((status) => <option key={status} value={status}>{tStatus(status)}</option>)}</select>
+    </>} emptyAction={<Button variant="secondary" size="sm" onClick={() => { setSearch(''); setStatusFilter(''); setPaymentFilter(''); setBranchFilter(''); }}>{t('common.resetFilters')}</Button>} renderActions={(row) => [
+      { key: 'details', label: t('bookings.viewDetails'), icon: Eye, onClick: () => openDetail(row.id) },
+      ...(row.canCancel ? [{ key: 'cancel', label: t('bookings.cancelBooking'), icon: XCircle, danger: true, onClick: () => openCancel(row) }] : []),
     ]} />
-    <Modal isOpen={Boolean(detail)} onClose={closeDetail} title={booking ? `Booking ${booking.code}` : 'Booking Details'} subtitle={booking ? `Placed ${dateTime(booking.createdAt)} · Vietnam time` : ''} size="lg" footer={<><Button variant="secondary" onClick={closeDetail}>Close</Button>{booking?.canCancel ? <Button variant="danger" onClick={() => openCancel(booking)}>Cancel Booking</Button> : null}</>}>
-      {detail?.loading ? <p role="status">Đang tải chi tiết booking...</p> : null}
-      {detail?.error ? <div role="alert"><p className="form-error">{detail.error}</p><Button variant="secondary" onClick={() => openDetail(detail.id)}>Retry Details</Button></div> : null}
+    <Modal isOpen={Boolean(detail)} onClose={closeDetail} title={booking ? t('bookings.modalTitle', { code: booking.code }) : t('bookings.viewDetails')} subtitle={booking ? t('bookings.modalSubtitle', { time: dateTime(booking.createdAt) }) : ''} size="lg" footer={<><Button variant="secondary" onClick={closeDetail}>{t('common.close')}</Button>{booking?.canCancel ? <Button variant="danger" onClick={() => openCancel(booking)}>{t('bookings.cancelBooking')}</Button> : null}</>}>
+      {detail?.loading ? <p role="status">{t('bookings.loadingDetail')}</p> : null}
+      {detail?.error ? <div role="alert"><p className="form-error">{detail.error}</p><Button variant="secondary" onClick={() => openDetail(detail.id)}>{t('bookings.retryDetails')}</Button></div> : null}
       {booking ? <>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}><StatusBadge status={statusName(booking.status)} /><StatusBadge status={PAYMENT_LABELS[booking.paymentStatus] || booking.paymentStatus} /></div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}><StatusBadge status={booking.status} /><StatusBadge status={booking.paymentStatus} /></div>
         <div className="detail-kv-grid">
-          <div className="detail-kv"><span className="detail-kv-label">Customer</span><span className="detail-kv-value">{booking.customerName || '—'}</span><span className="meta-row">{booking.customerEmail || '—'}</span><span className="meta-row">{booking.customerPhone || '—'}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Cinema Branch</span><span className="detail-kv-value">{booking.showtime.branchName}</span><span className="meta-row">{booking.showtime.auditoriumName}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Movie</span><span className="detail-kv-value">{booking.movie.title}</span><span className="meta-row">{booking.showtime.formatName}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Showtime (Vietnam)</span><span className="detail-kv-value">{dateTime(booking.showtime.startAt)}</span><span className="meta-row">to {dateTime(booking.showtime.endAt)}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Channel</span><span className="detail-kv-value">{booking.channel}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Hold Deadline / Confirmed At</span><span className="detail-kv-value">{dateTime(booking.expiresAt)}</span><span className="meta-row">{dateTime(booking.confirmedAt)}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('bookings.customerLabel')}</span><span className="detail-kv-value">{booking.customerName || '—'}</span><span className="meta-row">{booking.customerEmail || '—'}</span><span className="meta-row">{booking.customerPhone || '—'}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('bookings.branchLabel')}</span><span className="detail-kv-value">{booking.showtime.branchName}</span><span className="meta-row">{booking.showtime.auditoriumName}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('bookings.movieLabel')}</span><span className="detail-kv-value">{booking.movie.title}</span><span className="meta-row">{booking.showtime.formatName}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('bookings.showtimeLabel')}</span><span className="detail-kv-value">{dateTime(booking.showtime.startAt)}</span><span className="meta-row">{t('bookings.toEnd', { time: dateTime(booking.showtime.endAt) })}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('bookings.channelLabel')}</span><span className="detail-kv-value">{booking.channel}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('bookings.holdConfirmedLabel')}</span><span className="detail-kv-value">{dateTime(booking.expiresAt)}</span><span className="meta-row">{dateTime(booking.confirmedAt)}</span></div>
         </div>
-        <section className="form-section"><h3 className="form-section-title">Seats ({booking.seatCount}) · Issued Tickets ({booking.ticketCount})</h3><DataTable columns={[
-          { key: 'code', label: 'Seat' }, { key: 'typeName', label: 'Type' }, { key: 'finalPrice', label: 'Seat Total', render: (seat) => money(booking, seat.finalPrice) }, { key: 'ticketCode', label: 'Ticket', render: (seat) => seat.ticketCode || '—' }, { key: 'ticketStatus', label: 'Ticket Status', render: (seat) => seat.ticketStatus || '—' }, { key: 'releasedAt', label: 'Released At', render: (seat) => dateTime(seat.releasedAt) },
+        <section className="form-section"><h3 className="form-section-title">{t('bookings.seatsSection', { seats: booking.seatCount, tickets: booking.ticketCount })}</h3><DataTable columns={[
+          { key: 'code', label: t('bookings.colSeat') },
+          { key: 'typeName', label: t('bookings.colType') },
+          { key: 'finalPrice', label: t('bookings.colSeatTotal'), render: (seat) => money(booking, seat.finalPrice) },
+          { key: 'ticketCode', label: t('bookings.colTicket'), render: (seat) => seat.ticketCode || '—' },
+          { key: 'ticketStatus', label: t('bookings.colTicketStatus'), render: (seat) => seat.ticketStatus ? tStatus(seat.ticketStatus) : '—' },
+          { key: 'releasedAt', label: t('bookings.colReleasedAt'), render: (seat) => dateTime(seat.releasedAt) },
         ]} data={booking.seats} /></section>
-        {booking.fnbOrder ? <section className="form-section" style={{ marginTop: 18 }}><h3 className="form-section-title">Food & Beverages · {booking.fnbOrder.code} · {booking.fnbOrder.status}</h3><DataTable rowKey="lineNumber" columns={[
-          { key: 'name', label: 'Item' }, { key: 'kind', label: 'Kind' }, { key: 'unitPrice', label: 'Unit Price', render: (item) => money(booking, item.unitPrice) }, { key: 'quantity', label: 'Quantity' }, { key: 'lineTotal', label: 'Total', render: (item) => money(booking, item.lineTotal) },
+        {booking.fnbOrder ? <section className="form-section" style={{ marginTop: 18 }}><h3 className="form-section-title">{t('bookings.fnbSection', { code: booking.fnbOrder.code, status: tStatus(booking.fnbOrder.status) })}</h3><DataTable rowKey="lineNumber" columns={[
+          { key: 'name', label: t('bookings.colItem') },
+          { key: 'kind', label: t('bookings.colKind') },
+          { key: 'unitPrice', label: t('bookings.colUnitPrice'), render: (item) => money(booking, item.unitPrice) },
+          { key: 'quantity', label: t('bookings.colQuantity') },
+          { key: 'lineTotal', label: t('bookings.colTotal'), render: (item) => money(booking, item.lineTotal) },
         ]} data={booking.fnbOrder.items} /></section> : null}
         <div className="booking-receipt-box" style={{ marginTop: 18 }}>
-          <ReceiptRow label="Payment Method" value={booking.paymentMethod || 'Chưa khởi tạo'} />
-          <ReceiptRow label="Ticket Subtotal" value={money(booking, booking.subtotalAmount)} />
-          <ReceiptRow label="Ticket Discount" value={`−${money(booking, booking.discountAmount)}`} />
-          <ReceiptRow label="Ticket Total" value={money(booking, booking.totalAmount)} />
-          {booking.fnbOrder ? <><ReceiptRow label="Food Subtotal" value={money(booking, booking.fnbOrder.subtotalAmount)} /><ReceiptRow label="Food Discount" value={`−${money(booking, booking.fnbOrder.discountAmount)}`} /></> : null}
-          <ReceiptRow label="Food Total" value={money(booking, booking.fnbTotalAmount)} />
-          <ReceiptRow label="Order Total" value={money(booking, booking.grandTotalAmount)} total />
-          {booking.pointsRedeemed > 0 ? <ReceiptRow label="Points Redeemed" value={new Intl.NumberFormat('vi-VN').format(booking.pointsRedeemed)} /> : null}
-          {booking.payment ? <><ReceiptRow label="Payment Transaction" value={booking.payment.code} /><ReceiptRow label="Transaction Method" value={booking.payment.method} /><ReceiptRow label="Transaction Status" value={booking.payment.status} /><ReceiptRow label="Transaction Amount" value={formatCurrency(booking.payment.amount, booking.payment.currencyCode)} /><ReceiptRow label="Paid At (Vietnam)" value={dateTime(booking.payment.paidAt)} /></> : null}
+          <ReceiptRow label={t('bookings.receiptPaymentMethod')} value={booking.paymentMethod || tStatus('NOT_STARTED')} />
+          <ReceiptRow label={t('bookings.receiptTicketSubtotal')} value={money(booking, booking.subtotalAmount)} />
+          <ReceiptRow label={t('bookings.receiptTicketDiscount')} value={`−${money(booking, booking.discountAmount)}`} />
+          <ReceiptRow label={t('bookings.receiptTicketTotal')} value={money(booking, booking.totalAmount)} />
+          {booking.fnbOrder ? <><ReceiptRow label={t('bookings.receiptFoodSubtotal')} value={money(booking, booking.fnbOrder.subtotalAmount)} /><ReceiptRow label={t('bookings.receiptFoodDiscount')} value={`−${money(booking, booking.fnbOrder.discountAmount)}`} /></> : null}
+          <ReceiptRow label={t('bookings.receiptFoodTotal')} value={money(booking, booking.fnbTotalAmount)} />
+          <ReceiptRow label={t('bookings.receiptOrderTotal')} value={money(booking, booking.grandTotalAmount)} total />
+          {booking.pointsRedeemed > 0 ? <ReceiptRow label={t('bookings.receiptPointsRedeemed')} value={formatNumber(booking.pointsRedeemed, locale)} /> : null}
+          {booking.payment ? <><ReceiptRow label={t('bookings.receiptPaymentTx')} value={booking.payment.code} /><ReceiptRow label={t('bookings.receiptTxMethod')} value={booking.payment.method} /><ReceiptRow label={t('bookings.receiptTxStatus')} value={tStatus(booking.payment.status)} /><ReceiptRow label={t('bookings.receiptTxAmount')} value={formatCurrency(booking.payment.amount, booking.payment.currencyCode)} /><ReceiptRow label={t('bookings.receiptPaidAt')} value={dateTime(booking.payment.paidAt)} /></> : null}
         </div>
-        {booking.paymentMethod === 'POINTS' && booking.payment && booking.payment.status !== 'SUCCESS' ? <p className="meta-row" style={{ marginTop: 12 }}>Booking đã thanh toán bằng điểm. Giao dịch cổng thanh toán ở trên giữ trạng thái thực tế riêng và không thay thế kết quả trừ điểm.</p> : null}
-        {booking.cancellations.length ? <section className="form-section" style={{ marginTop: 18 }}><h3 className="form-section-title">Cancellation History</h3><DataTable columns={[
-          { key: 'code', label: 'Reference' }, { key: 'reason', label: 'Reason' }, { key: 'status', label: 'Status' }, { key: 'processedAt', label: 'Processed At', render: (item) => dateTime(item.processedAt) }, { key: 'processedBy', label: 'Processed By', render: (item) => item.processedBy || '—' },
+        {booking.paymentMethod === 'POINTS' && booking.payment && booking.payment.status !== 'SUCCESS' ? <p className="meta-row" style={{ marginTop: 12 }}>{t('bookings.pointsPaymentNote')}</p> : null}
+        {booking.cancellations.length ? <section className="form-section" style={{ marginTop: 18 }}><h3 className="form-section-title">{t('bookings.cancellationHistory')}</h3><DataTable columns={[
+          { key: 'code', label: t('bookings.colReference') },
+          { key: 'reason', label: t('bookings.colReason') },
+          { key: 'status', label: t('common.status'), render: (item) => tStatus(item.status) },
+          { key: 'processedAt', label: t('bookings.colProcessedAt'), render: (item) => dateTime(item.processedAt) },
+          { key: 'processedBy', label: t('bookings.colProcessedBy'), render: (item) => item.processedBy || '—' },
         ]} data={booking.cancellations} /></section> : null}
       </> : null}
     </Modal>
-    <Modal isOpen={Boolean(cancelTarget)} onClose={() => { if (!cancelling) setCancelTarget(null); }} title="Cancel Booking" subtitle={cancelTarget?.code} size="sm" footer={<><Button variant="secondary" onClick={() => setCancelTarget(null)} disabled={cancelling}>Keep Booking</Button>{pendingCancel ? <Button variant="secondary" onClick={checkCancellation} disabled={cancelling}>Kiểm tra kết quả</Button> : <Button variant="danger" type="submit" form="cancel-booking-form" disabled={cancelling || !cancelTarget?.canCancel}>{cancelling ? 'Cancelling...' : cancelError ? 'Retry Cancel Booking' : 'Cancel Booking'}</Button>}</>}>
+    <Modal isOpen={Boolean(cancelTarget)} onClose={() => { if (!cancelling) setCancelTarget(null); }} title={t('bookings.cancelBooking')} subtitle={cancelTarget?.code} size="sm" footer={<><Button variant="secondary" onClick={() => setCancelTarget(null)} disabled={cancelling}>{t('bookings.keepBooking')}</Button>{pendingCancel ? <Button variant="secondary" onClick={checkCancellation} disabled={cancelling}>{t('common.checkResult')}</Button> : <Button variant="danger" type="submit" form="cancel-booking-form" disabled={cancelling || !cancelTarget?.canCancel}>{cancelling ? t('bookings.cancelling') : cancelError ? t('bookings.retryCancel') : t('bookings.cancelBooking')}</Button>}</>}>
       <form id="cancel-booking-form" onSubmit={cancel}>
-        <p>Hủy booking đang chờ thanh toán sẽ trả ghế và giải phóng tài nguyên đang giữ. Hệ thống không xác nhận thanh toán hoặc hoàn tiền tại đây.</p>
-        <div className="form-field" style={{ marginTop: 16 }}><label className="form-label" htmlFor="booking-cancel-reason">Cancellation Reason *</label><textarea id="booking-cancel-reason" className="form-textarea" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} disabled={cancelling || pendingCancel} required /></div>
+        <p>{t('bookings.cancelInfo')}</p>
+        <div className="form-field" style={{ marginTop: 16 }}><label className="form-label" htmlFor="booking-cancel-reason">{t('bookings.cancelReasonLabel')}</label><textarea id="booking-cancel-reason" className="form-textarea" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} disabled={cancelling || pendingCancel} required /></div>
         {cancelError ? <p className="form-error" role="alert">{cancelError}</p> : null}
       </form>
     </Modal>

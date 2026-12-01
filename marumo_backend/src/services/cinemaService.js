@@ -15,6 +15,7 @@ export function createCinemaService(repository, { now = Date.now } = {}) {
     },
     async publicShowtimes(code, query, at) {
       const branch = requireBranch(await repository.findPublicBranch(code));
+      await repository.releaseExpiredPublicBookings({ ...query, branchId: branch.id }, at);
       return repository.listBranchShowtimes({ ...query, branchId: branch.id, limit: query.limit + 1 }, at);
     },
     options() {
@@ -47,6 +48,18 @@ export function createCinemaService(repository, { now = Date.now } = {}) {
     },
     updateAuditorium(userId, branchId, auditoriumId, input) {
       return repository.updateAuditorium({ userId, branchId, auditoriumId, input }, now());
+    },
+    auditoriumSeats(userId, branchId, auditoriumId) {
+      return repository.readAuditoriumSeats({ userId, branchId, auditoriumId }, now());
+    },
+    updateAuditoriumSeats(userId, branchId, auditoriumId, input) {
+      return repository.updateAuditoriumSeats({ userId, branchId, auditoriumId, input }, now());
+    },
+    createAuditoriumSeats(userId, branchId, auditoriumId, input) {
+      return repository.createAuditoriumSeats({ userId, branchId, auditoriumId, input }, now());
+    },
+    deleteAuditoriumSeats(userId, branchId, auditoriumId, input) {
+      return repository.deleteAuditoriumSeats({ userId, branchId, auditoriumId, input }, now());
     },
   };
 }

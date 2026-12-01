@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { X } from 'lucide-react';
+import { useLocale } from '../../i18n/useLocale.js';
 import './Modal.css';
 
 export function Modal({
@@ -11,6 +12,7 @@ export function Modal({
   footer,
   size = 'md',
 }) {
+  const { t } = useLocale();
   const attachModal = useCallback((node) => {
     const ownerWindow = node.ownerDocument.defaultView;
     const handleKey = (e) => {
@@ -50,7 +52,7 @@ export function Modal({
             type="button"
             className="modal-close"
             onClick={onClose}
-            aria-label="Close dialog"
+            aria-label={t('dialog.closeAria')}
           >
             <X size={18} />
           </button>

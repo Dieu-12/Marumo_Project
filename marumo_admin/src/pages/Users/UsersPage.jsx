@@ -1,24 +1,18 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Eye, UserCheck, UserX, RefreshCw } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
+import { useLocale } from '../../i18n/useLocale.js';
 import { adminApi, apiErrorMessage } from '../../utils/adminApi.js';
+import { formatDateTime } from '../../utils/formatters.js';
 import { Button } from '../../components/common/Button.jsx';
 import { Modal } from '../../components/common/Modal.jsx';
 import { PageHeader } from '../../components/common/PageHeader.jsx';
 import { StatusBadge } from '../../components/common/StatusBadge.jsx';
 import { DataTable } from '../../components/tables/DataTable.jsx';
 
-const STATUS_LABELS = { PENDING: 'Pending', ACTIVE: 'Active', DISABLED: 'Suspended' };
-
-function dateTime(value) {
-  if (!value) return '—';
-  const parsed = new Date(value);
-  if (!Number.isFinite(parsed.getTime())) return '—';
-  return new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(parsed);
-}
-
 export function UsersPage() {
   const { session, canReadUsers, canUpdateUsers, expireSession, pushToast } = useAdminStore();
+  const { locale, t, tStatus } = useLocale();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState('');
@@ -122,7 +116,7 @@ export function UsersPage() {
       setLoading(false);
       setUsers((previous) => previous.map((entry) => entry.id === userId ? user : entry));
       setStatusTarget(null);
-      pushToast(`Đã cập nhật trạng thái tài khoản ${user.email}.`);
+      pushToast(t('users.toastStatusUpdated', { email: user.email }));
     } catch (error) {
       if (epoch !== generation.current) return;
       setStatusError(apiErrorMessage(error));
@@ -137,48 +131,50 @@ export function UsersPage() {
     return users.filter((user) => (!statusFilter || user.status === statusFilter) && [user.name, user.email, user.phone].some((value) => String(value ?? '').toLowerCase().includes(query)));
   }, [users, search, statusFilter]);
 
+  const dateTime = (value) => formatDateTime(value, locale);
+
   const columns = [
-    { key: 'name', label: 'Customer', sortable: true, sortKey: 'name', render: (user) => <div><div style={{ fontWeight: 600 }}>{user.name}</div><div className="meta-row">{user.email}</div><div className="meta-row">{user.phone || '—'}</div></div> },
-    { key: 'status', label: 'Status', sortable: true, sortKey: 'status', render: (user) => <StatusBadge status={STATUS_LABELS[user.status] || user.status} /> },
-    { key: 'createdAt', label: 'Registered', sortable: true, sortKey: 'createdAt', render: (user) => <span className="tabular-nums">{dateTime(user.createdAt)}</span> },
-    { key: 'lastLoginAt', label: 'Last login', sortable: true, sortKey: 'lastLoginAt', render: (user) => <span className="tabular-nums">{dateTime(user.lastLoginAt)}</span> },
-    { key: 'emailVerifiedAt', label: 'Verified', sortable: true, sortKey: 'emailVerifiedAt', render: (user) => <span className="tabular-nums">{dateTime(user.emailVerifiedAt)}</span> },
+    { key: 'name', label: t('users.colCustomer'), sortable: true, sortKey: 'name', render: (user) => <div><div style={{ fontWeight: 600 }}>{user.name}</div><div className="meta-row">{user.email}</div><div className="meta-row">{user.phone || '—'}</div></div> },
+    { key: 'status', label: t('common.status'), sortable: true, sortKey: 'status', render: (user) => <StatusBadge status={user.status} /> },
+    { key: 'createdAt', label: t('users.colRegistered'), sortable: true, sortKey: 'createdAt', render: (user) => <span className="tabular-nums">{dateTime(user.createdAt)}</span> },
+    { key: 'lastLoginAt', label: t('users.colLastLogin'), sortable: true, sortKey: 'lastLoginAt', render: (user) => <span className="tabular-nums">{dateTime(user.lastLoginAt)}</span> },
+    { key: 'emailVerifiedAt', label: t('users.colVerified'), sortable: true, sortKey: 'emailVerifiedAt', render: (user) => <span className="tabular-nums">{dateTime(user.emailVerifiedAt)}</span> },
   ];
   const detailUser = detail?.user;
 
-  if (!canReadUsers) return <p role="alert">Bạn không có quyền xem khách hàng.</p>;
+  if (!canReadUsers) return <p role="alert">{t('users.noPermission')}</p>;
 
   return <div ref={bindUsersPage}>
-    <PageHeader title="User Management" subtitle="Customer accounts read from SQL. Status changes apply from the next request; PENDING accounts can only be deactivated." actions={<Button variant="secondary" onClick={refresh} disabled={loading}><RefreshCw size={15} aria-hidden="true" /> Refresh</Button>} />
-    <DataTable columns={columns} data={filtered} searchQuery={search} onSearchChange={setSearch} searchPlaceholder="Search customer name, email, or phone..." isLoading={loading} errorMessage={listError} onRetry={refresh} filters={
-      <select className="data-table-filter-select" aria-label="Filter by account status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-        <option value="">All Statuses</option>
-        <option value="PENDING">Pending</option>
-        <option value="ACTIVE">Active</option>
-        <option value="DISABLED">Suspended</option>
+    <PageHeader title={t('users.title')} subtitle={t('users.subtitle')} actions={<Button variant="secondary" onClick={refresh} disabled={loading}><RefreshCw size={15} aria-hidden="true" /> {t('common.refresh')}</Button>} />
+    <DataTable columns={columns} data={filtered} searchQuery={search} onSearchChange={setSearch} searchPlaceholder={t('users.searchPlaceholder')} isLoading={loading} errorMessage={listError} onRetry={refresh} filters={
+      <select className="data-table-filter-select" aria-label={t('users.filterStatusAria')} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+        <option value="">{t('common.allStatuses')}</option>
+        <option value="PENDING">{tStatus('PENDING')}</option>
+        <option value="ACTIVE">{tStatus('ACTIVE')}</option>
+        <option value="DISABLED">{tStatus('DISABLED')}</option>
       </select>
-    } emptyAction={<Button variant="secondary" size="sm" onClick={() => { setSearch(''); setStatusFilter(''); }}>Reset Filters</Button>} renderActions={(row) => [
-      { label: 'Customer Details', icon: Eye, onClick: () => openDetail(row.id) },
-      ...(canUpdateUsers && row.status !== 'DISABLED' ? [{ label: 'Deactivate Account', icon: UserX, danger: true, onClick: () => openStatus(row) }] : []),
-      ...(canUpdateUsers && row.status === 'DISABLED' ? [{ label: 'Activate Account', icon: UserCheck, onClick: () => openStatus(row) }] : []),
+    } emptyAction={<Button variant="secondary" size="sm" onClick={() => { setSearch(''); setStatusFilter(''); }}>{t('common.resetFilters')}</Button>} renderActions={(row) => [
+      { key: 'details', label: t('users.customerDetails'), icon: Eye, onClick: () => openDetail(row.id) },
+      ...(canUpdateUsers && row.status !== 'DISABLED' ? [{ key: 'deactivate', label: t('users.deactivateAccount'), icon: UserX, danger: true, onClick: () => openStatus(row) }] : []),
+      ...(canUpdateUsers && row.status === 'DISABLED' ? [{ key: 'activate', label: t('users.activateAccount'), icon: UserCheck, onClick: () => openStatus(row) }] : []),
     ]} />
-    <Modal isOpen={Boolean(detail)} onClose={closeDetail} title={detailUser ? detailUser.name : 'Customer Details'} subtitle={detailUser ? `${STATUS_LABELS[detailUser.status] || detailUser.status} · ${detailUser.email}` : ''} footer={<><Button variant="secondary" onClick={closeDetail}>Close</Button>{detailUser && canUpdateUsers && detailUser.status !== 'DISABLED' ? <Button variant="danger" onClick={() => openStatus(detailUser)}>Deactivate Account</Button> : null}{detailUser && canUpdateUsers && detailUser.status === 'DISABLED' ? <Button variant="primary" onClick={() => openStatus(detailUser)}>Activate Account</Button> : null}</>}>
-      {detail?.loading ? <p role="status">Đang tải chi tiết khách hàng...</p> : null}
-      {detail?.error ? <div role="alert"><p className="form-error">{detail.error}</p><Button variant="secondary" onClick={() => openDetail(detail.id)}>Retry Details</Button></div> : null}
+    <Modal isOpen={Boolean(detail)} onClose={closeDetail} title={detailUser ? detailUser.name : t('users.customerDetails')} subtitle={detailUser ? `${tStatus(detailUser.status)} · ${detailUser.email}` : ''} footer={<><Button variant="secondary" onClick={closeDetail}>{t('common.close')}</Button>{detailUser && canUpdateUsers && detailUser.status !== 'DISABLED' ? <Button variant="danger" onClick={() => openStatus(detailUser)}>{t('users.deactivateAccount')}</Button> : null}{detailUser && canUpdateUsers && detailUser.status === 'DISABLED' ? <Button variant="primary" onClick={() => openStatus(detailUser)}>{t('users.activateAccount')}</Button> : null}</>}>
+      {detail?.loading ? <p role="status">{t('users.loadingDetail')}</p> : null}
+      {detail?.error ? <div role="alert"><p className="form-error">{detail.error}</p><Button variant="secondary" onClick={() => openDetail(detail.id)}>{t('bookings.retryDetails')}</Button></div> : null}
       {detailUser ? <>
-        <div style={{ marginBottom: 16 }}><StatusBadge status={STATUS_LABELS[detailUser.status] || detailUser.status} /></div>
+        <div style={{ marginBottom: 16 }}><StatusBadge status={detailUser.status} /></div>
         <div className="detail-kv-grid">
-          <div className="detail-kv"><span className="detail-kv-label">Email</span><span className="detail-kv-value">{detailUser.email}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Phone</span><span className="detail-kv-value">{detailUser.phone || '—'}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Registered</span><span className="detail-kv-value">{dateTime(detailUser.createdAt)}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Email Verified</span><span className="detail-kv-value">{dateTime(detailUser.emailVerifiedAt)}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Last login</span><span className="detail-kv-value">{dateTime(detailUser.lastLoginAt)}</span></div>
-          <div className="detail-kv"><span className="detail-kv-label">Login Lock Until</span><span className="detail-kv-value">{dateTime(detailUser.lockedUntil)}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('common.email')}</span><span className="detail-kv-value">{detailUser.email}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('common.phone')}</span><span className="detail-kv-value">{detailUser.phone || '—'}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('users.colRegistered')}</span><span className="detail-kv-value">{dateTime(detailUser.createdAt)}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('users.emailVerified')}</span><span className="detail-kv-value">{dateTime(detailUser.emailVerifiedAt)}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('users.colLastLogin')}</span><span className="detail-kv-value">{dateTime(detailUser.lastLoginAt)}</span></div>
+          <div className="detail-kv"><span className="detail-kv-label">{t('users.loginLockUntil')}</span><span className="detail-kv-value">{dateTime(detailUser.lockedUntil)}</span></div>
         </div>
       </> : null}
     </Modal>
-    <Modal isOpen={Boolean(statusTarget)} onClose={() => { if (!patching) { setStatusTarget(null); setStatusError(''); } }} title={statusTarget?.status === 'DISABLED' ? 'Activate Customer Account' : 'Deactivate Customer Account'} subtitle={statusTarget ? `${statusTarget.name} · ${statusTarget.email}` : ''} size="sm" footer={<><Button variant="secondary" onClick={() => { setStatusTarget(null); setStatusError(''); }} disabled={patching}>Keep Account</Button><Button variant={statusTarget?.status === 'DISABLED' ? 'primary' : 'danger'} onClick={changeStatus} disabled={patching}>{patching ? 'Saving...' : statusError ? 'Retry' : statusTarget?.status === 'DISABLED' ? 'Activate Account' : 'Deactivate Account'}</Button></>}>
-      {statusTarget?.status === 'DISABLED' ? <p>Kích hoạt lại tài khoản cho phép khách đăng nhập và đặt vé ở các request kế tiếp.</p> : <p>Vô hiệu hóa tài khoản chặn phiên khách ở request kế tiếp. Phiên hiện có không bị thu hồi, dữ liệu khách giữ nguyên.</p>}
+    <Modal isOpen={Boolean(statusTarget)} onClose={() => { if (!patching) { setStatusTarget(null); setStatusError(''); } }} title={statusTarget?.status === 'DISABLED' ? t('users.activateModalTitle') : t('users.deactivateModalTitle')} subtitle={statusTarget ? `${statusTarget.name} · ${statusTarget.email}` : ''} size="sm" footer={<><Button variant="secondary" onClick={() => { setStatusTarget(null); setStatusError(''); }} disabled={patching}>{t('users.keepAccount')}</Button><Button variant={statusTarget?.status === 'DISABLED' ? 'primary' : 'danger'} onClick={changeStatus} disabled={patching}>{patching ? t('common.saving') : statusError ? t('common.retry') : statusTarget?.status === 'DISABLED' ? t('users.activateAccount') : t('users.deactivateAccount')}</Button></>}>
+      {statusTarget?.status === 'DISABLED' ? <p>{t('users.activateDescription')}</p> : <p>{t('users.deactivateDescription')}</p>}
       {statusError ? <p className="form-error" role="alert">{statusError}</p> : null}
     </Modal>
   </div>;

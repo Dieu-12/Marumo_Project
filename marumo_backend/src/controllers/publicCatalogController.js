@@ -25,12 +25,12 @@ export function createPublicCatalogController(repository, { now = Date.now } = {
       const movie = service.requireMovie(await service.findMovieBySlug(slug));
       const { from, to } = service.showtimeWindow(days);
       const showtimes = await service.listShowtimes({ movieId: movie.id, from, to });
-      res.status(200).json({ showtimes });
+      res.set('Cache-Control', 'no-store').status(200).json({ showtimes });
     },
     async seats(req, res) {
       const showtimeId = parseShowtimeId(req.params.showtimeId);
       await service.releaseExpiredShowtimeBookings(showtimeId);
-      res.status(200).json(await service.showtimeSeats(showtimeId));
+      res.set('Cache-Control', 'no-store').status(200).json(await service.showtimeSeats(showtimeId));
     },
     async movie(req, res) {
       const movie = service.requireMovie(await service.findMovieBySlug(parsePublicSlug(req.params.slug)));

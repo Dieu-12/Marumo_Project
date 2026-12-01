@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useRef, useState, useSyncExternalStore } from 'react';
+import { translate } from '../i18n/translations.js';
 import { adminApi, apiErrorMessage } from '../utils/adminApi.js';
 import { adminSessionStore } from '../utils/adminSessionStore.js';
 
@@ -24,6 +25,7 @@ export function AdminStoreProvider({ children }) {
   const session = sessionState.session;
   const sessionStatus = sessionState.status;
   const sessionError = sessionState.error;
+  const sessionErrorObject = sessionState.errorObject;
   const hasPermission = useCallback((permission) => session?.globalPermissions?.includes(permission) ?? false, [session]);
   const canReadMovies = hasPermission('movie.create') || hasPermission('movie.update') || hasPermission('showtime.create');
   const canCreateShowtimes = hasPermission('showtime.create');
@@ -44,10 +46,15 @@ export function AdminStoreProvider({ children }) {
   }, [hasPermission, session]);
   const canAccessAdmin = canReadMovies || canCreateShowtimes || canReadBookings || canReadUsers || canReadPromotions || canReadReports;
   const canEnterAdmin = canAccessAdmin || canReadCinemas || canReadSettings;
+  const isGlobalScope = canReadMovies || hasPermission('booking.view') || hasPermission('branch.view');
   const adminProfile = session ? {
     ...session.customer,
+    roleCodes: session.roles.map((role) => role.code),
     role: session.roles.map((role) => role.code).join(', '),
-    branchScope: canReadMovies || hasPermission('booking.view') || hasPermission('branch.view') ? 'Global' : (session.branchAssignments || []).filter((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view')).map((assignment) => assignment.branchId).join(', '),
+    isGlobalScope,
+    branchScope: isGlobalScope
+      ? 'Global'
+      : (session.branchAssignments || []).filter((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view')).map((assignment) => assignment.branchId).join(', '),
   } : null;
   const [movies, setMovies] = useState([]);
   const [showtimes, setShowtimes] = useState([]);
@@ -76,7 +83,7 @@ export function AdminStoreProvider({ children }) {
   const login = useCallback(async (email, password) => {
     const data = await adminSessionStore.signIn(email, password);
     if (!data.globalPermissions?.some((permission) => ['movie.create', 'movie.update', 'showtime.create', 'booking.view', 'branch.view', 'user.view', 'staff.view', 'promotion.view', 'report.view', 'setting.view'].includes(permission)) && !data.branchAssignments?.some((assignment) => assignment.permissions?.includes('booking.view') || assignment.permissions?.includes('branch.view') || assignment.permissions?.includes('staff.view') || assignment.permissions?.includes('promotion.view') || assignment.permissions?.includes('report.view'))) {
-      const error = new Error('Tài khoản không có quyền truy cập quản trị.');
+      const error = new Error(translate('layout.noAdminAccess'));
       error.code = 'PERMISSION_DENIED';
       throw error;
     }
@@ -183,7 +190,7 @@ export function AdminStoreProvider({ children }) {
       const result = editingId ? await adminApi.movies.update(editingId, payload) : await adminApi.movies.create(payload);
       if (currentGeneration !== generation.current) return result.movie;
       setMovies((previous) => editingId ? previous.map((movie) => movie.id === editingId ? result.movie : movie) : [result.movie, ...previous]);
-      pushToast(editingId ? 'Đã cập nhật phim.' : 'Đã tạo phim.');
+      pushToast(translate(editingId ? 'movies.toastUpdated' : 'movies.toastCreated'));
       return result.movie;
     } catch (error) {
       if (currentGeneration === generation.current) expireSession(error);
@@ -198,7 +205,7 @@ export function AdminStoreProvider({ children }) {
       if (currentGeneration !== generation.current) return result.showtime;
       await refreshShowtimes();
       if (currentGeneration !== generation.current) return result.showtime;
-      pushToast('Đã tạo suất chiếu và inventory ghế.');
+      pushToast(translate('showtimes.toastCreated'));
       return result.showtime;
     } catch (error) {
       if (currentGeneration === generation.current) expireSession(error);
@@ -211,7 +218,7 @@ export function AdminStoreProvider({ children }) {
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-    pushToast('All notifications marked as read');
+    pushToast(translate('header.allReadToast'));
   }, [pushToast]);
 
   const value = {
@@ -219,6 +226,7 @@ export function AdminStoreProvider({ children }) {
     session,
     sessionStatus,
     sessionError,
+    sessionErrorObject,
     restoreSession,
     login,
     logout,

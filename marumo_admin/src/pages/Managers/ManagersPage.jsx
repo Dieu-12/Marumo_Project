@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Plus, RefreshCw, ShieldOff } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
+import { useLocale } from '../../i18n/useLocale.js';
 import { adminApi, apiErrorMessage } from '../../utils/adminApi.js';
+import { formatDateTime } from '../../utils/formatters.js';
 import { Button } from '../../components/common/Button.jsx';
 import { Modal } from '../../components/common/Modal.jsx';
 import { PageHeader } from '../../components/common/PageHeader.jsx';
@@ -9,18 +11,14 @@ import { StatusBadge } from '../../components/common/StatusBadge.jsx';
 import { DataTable } from '../../components/tables/DataTable.jsx';
 import './ManagersPage.css';
 
-const STATUS_LABELS = { ACTIVE: 'Active', SUSPENDED: 'Suspended', REVOKED: 'Revoked' };
-const STATUS_ACTIONS = { SUSPENDED: 'Suspend Assignment', ACTIVE: 'Activate Assignment', REVOKED: 'Revoke Assignment' };
+const STATUS_ACTION_KEYS = {
+  SUSPENDED: 'managers.suspendAction',
+  ACTIVE: 'managers.activateAction',
+  REVOKED: 'managers.revokeAction',
+};
 const EMPTY_OPTIONS = { roles: [], branches: [] };
 const EMPTY_FORM = { email: '', branchId: '', roleCode: '', startsAt: '', endsAt: '' };
 const READY_WRITE = { phase: 'ready', snapshot: null };
-
-function dateTime(value) {
-  if (!value) return '—';
-  const parsed = new Date(value);
-  if (!Number.isFinite(parsed.getTime())) return '—';
-  return new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(parsed);
-}
 
 function sortAssignments(rows) {
   return [...rows].sort((left, right) => {
@@ -35,16 +33,16 @@ function toUtcIso(value) {
   return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
 }
 
-function validateCreateForm(values) {
+function validateCreateForm(values, t) {
   const errors = {};
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) errors.email = 'Email không hợp lệ.';
-  if (!values.branchId) errors.branchId = 'Vui lòng chọn chi nhánh.';
-  if (!values.roleCode) errors.roleCode = 'Vui lòng chọn vai trò.';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) errors.email = t('managers.errEmail');
+  if (!values.branchId) errors.branchId = t('managers.errBranch');
+  if (!values.roleCode) errors.roleCode = t('managers.errRole');
   if (values.startsAt && values.endsAt) {
     const startsAt = new Date(values.startsAt);
     const endsAt = new Date(values.endsAt);
     if (Number.isFinite(startsAt.getTime()) && Number.isFinite(endsAt.getTime()) && endsAt.getTime() <= startsAt.getTime()) {
-      errors.endsAt = 'Thời gian kết thúc phải sau thời gian bắt đầu.';
+      errors.endsAt = t('managers.errEndsAt');
     }
   }
   return errors;
@@ -74,6 +72,7 @@ function findCreatedAssignment(rows, payload) {
 
 export function ManagersPage() {
   const { session, canReadManagers, canUpdateManagers, expireSession, pushToast } = useAdminStore();
+  const { locale, t, tRole, tStatus } = useLocale();
   const [assignments, setAssignments] = useState([]);
   const [options, setOptions] = useState(EMPTY_OPTIONS);
   const [loading, setLoading] = useState(true);
@@ -185,13 +184,13 @@ export function ManagersPage() {
     setCreateWrite(READY_WRITE);
     setCreateOpen(false);
     setForm(EMPTY_FORM);
-    pushToast(`Đã tạo phân công ${saved.user.email} tại ${saved.branch.name}.`);
+    pushToast(t('managers.toastCreated', { email: saved.user.email, branch: saved.branch.name }));
   }
 
   async function handleCreateSubmit(event) {
     event.preventDefault();
     if (createWrite.phase !== 'ready') return;
-    const errors = validateCreateForm(form);
+    const errors = validateCreateForm(form, t);
     if (Object.keys(errors).length) {
       setFormErrors(errors);
       return;
@@ -233,7 +232,7 @@ export function ManagersPage() {
         return;
       }
       setCreateWrite({ phase: 'ready', snapshot });
-      setFormError('Đã kiểm tra máy chủ. Phân công chưa được tạo. Có thể gửi lại cùng dữ liệu.');
+      setFormError(t('managers.checkMissing'));
       refresh();
     } catch (error) {
       if (controller.signal.aborted || epoch !== generation.current || requestId !== listRequest.current) return;
@@ -263,7 +262,7 @@ export function ManagersPage() {
       setLoading(false);
       setAssignments((previous) => previous.map((entry) => entry.id === assignmentId ? saved : entry));
       setStatusTarget(null);
-      pushToast(`Đã cập nhật phân công ${saved.user.email} thành ${STATUS_LABELS[saved.status]}.`);
+      pushToast(t('managers.toastUpdated', { email: saved.user.email, status: tStatus(saved.status) }));
     } catch (error) {
       if (epoch !== generation.current) return;
       setStatusError(apiErrorMessage(error));
@@ -282,92 +281,94 @@ export function ManagersPage() {
         .some((value) => String(value ?? '').toLowerCase().includes(query)));
   }, [assignments, search, branchFilter, roleFilter, statusFilter]);
 
+  const dateTime = (value) => formatDateTime(value, locale);
+
   const columns = [
-    { key: 'user', label: 'User', render: (assignment) => <div><div style={{ fontWeight: 600 }}>{assignment.user.name}</div><div className="meta-row">{assignment.user.email}</div><div className="meta-row">{assignment.user.phone || '—'}</div></div> },
-    { key: 'roleCode', label: 'Role', sortable: true, sortKey: 'roleCode', render: (assignment) => assignment.roleCode },
-    { key: 'branch', label: 'Branch', render: (assignment) => <div className="manager-branch-cell"><div style={{ fontWeight: 500 }}>{assignment.branch.name}</div><div className="meta-row"><span className="mono-code">{assignment.branch.code}</span></div></div> },
-    { key: 'status', label: 'Status', sortable: true, sortKey: 'status', render: (assignment) => <StatusBadge status={STATUS_LABELS[assignment.status] || assignment.status} /> },
-    { key: 'window', label: 'Window', render: (assignment) => <div><div className="tabular-nums">{dateTime(assignment.startsAt)}</div><div className="meta-row tabular-nums">{assignment.endsAt ? `→ ${dateTime(assignment.endsAt)}` : '→ —'}</div></div> },
-    { key: 'assignedAt', label: 'Assigned', sortable: true, sortKey: 'assignedAt', render: (assignment) => <span className="tabular-nums">{dateTime(assignment.assignedAt)}</span> },
+    { key: 'user', label: t('managers.colUser'), render: (assignment) => <div><div style={{ fontWeight: 600 }}>{assignment.user.name}</div><div className="meta-row">{assignment.user.email}</div><div className="meta-row">{assignment.user.phone || '—'}</div></div> },
+    { key: 'roleCode', label: t('managers.colRole'), sortable: true, sortKey: 'roleCode', render: (assignment) => tRole(assignment.roleCode, assignment.roleCode) },
+    { key: 'branch', label: t('managers.colBranch'), render: (assignment) => <div className="manager-branch-cell"><div style={{ fontWeight: 500 }}>{assignment.branch.name}</div><div className="meta-row"><span className="mono-code">{assignment.branch.code}</span></div></div> },
+    { key: 'status', label: t('common.status'), sortable: true, sortKey: 'status', render: (assignment) => <StatusBadge status={assignment.status} /> },
+    { key: 'window', label: t('managers.colWindow'), render: (assignment) => <div><div className="tabular-nums">{dateTime(assignment.startsAt)}</div><div className="meta-row tabular-nums">{assignment.endsAt ? `→ ${dateTime(assignment.endsAt)}` : '→ —'}</div></div> },
+    { key: 'assignedAt', label: t('managers.colAssigned'), sortable: true, sortKey: 'assignedAt', render: (assignment) => <span className="tabular-nums">{dateTime(assignment.assignedAt)}</span> },
   ];
 
-  if (!canReadManagers) return <p role="alert">Bạn không có quyền xem phân công nhân sự.</p>;
+  if (!canReadManagers) return <p role="alert">{t('managers.noPermission')}</p>;
 
   return <div ref={bindManagersPage}>
-    <PageHeader title="Manager Accounts" subtitle="Branch staff assignments read from SQL. Suspension and revocation apply from the next request." actions={<>
-      <Button variant="secondary" onClick={refresh} disabled={loading}><RefreshCw size={15} aria-hidden="true" /> Refresh</Button>
-      {canUpdateManagers ? <Button variant="primary" onClick={openCreate}><Plus size={16} aria-hidden="true" /><span>Add Assignment</span></Button> : null}
+    <PageHeader title={t('managers.title')} subtitle={t('managers.subtitle')} actions={<>
+      <Button variant="secondary" onClick={refresh} disabled={loading}><RefreshCw size={15} aria-hidden="true" /> {t('common.refresh')}</Button>
+      {canUpdateManagers ? <Button variant="primary" onClick={openCreate}><Plus size={16} aria-hidden="true" /><span>{t('managers.addAssignment')}</span></Button> : null}
     </>} />
-    <DataTable columns={columns} data={filtered} searchQuery={search} onSearchChange={setSearch} searchPlaceholder="Search user name, email, phone, or branch..." isLoading={loading} errorMessage={listError} onRetry={refresh} filters={<>
-      <select className="data-table-filter-select" aria-label="Filter by branch" value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)}>
-        <option value="">All Branches</option>
+    <DataTable columns={columns} data={filtered} searchQuery={search} onSearchChange={setSearch} searchPlaceholder={t('managers.searchPlaceholder')} isLoading={loading} errorMessage={listError} onRetry={refresh} filters={<>
+      <select className="data-table-filter-select" aria-label={t('managers.filterBranchAria')} value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)}>
+        <option value="">{t('common.allBranches')}</option>
         {options.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
       </select>
-      <select className="data-table-filter-select" aria-label="Filter by role" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
-        <option value="">All Roles</option>
-        {options.roles.map((role) => <option key={role.code} value={role.code}>{role.name}</option>)}
+      <select className="data-table-filter-select" aria-label={t('managers.filterRoleAria')} value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
+        <option value="">{t('managers.allRoles')}</option>
+        {options.roles.map((role) => <option key={role.code} value={role.code}>{tRole(role.code, role.name)}</option>)}
       </select>
-      <select className="data-table-filter-select" aria-label="Filter by assignment status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-        <option value="">All Statuses</option>
-        <option value="ACTIVE">Active</option>
-        <option value="SUSPENDED">Suspended</option>
-        <option value="REVOKED">Revoked</option>
+      <select className="data-table-filter-select" aria-label={t('managers.filterStatusAria')} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+        <option value="">{t('common.allStatuses')}</option>
+        <option value="ACTIVE">{tStatus('ACTIVE')}</option>
+        <option value="SUSPENDED">{tStatus('SUSPENDED')}</option>
+        <option value="REVOKED">{tStatus('REVOKED')}</option>
       </select>
-    </>} emptyAction={<Button variant="secondary" size="sm" onClick={() => { setSearch(''); setBranchFilter(''); setRoleFilter(''); setStatusFilter(''); }}>Reset Filters</Button>} renderActions={canUpdateManagers ? (assignment) => [
-      ...(assignment.status === 'ACTIVE' ? [{ label: 'Suspend Assignment', icon: Pause, onClick: () => openStatus(assignment, 'SUSPENDED') }] : []),
-      ...(assignment.status === 'SUSPENDED' ? [{ label: 'Activate Assignment', icon: Play, onClick: () => openStatus(assignment, 'ACTIVE') }] : []),
-      ...(assignment.status !== 'REVOKED' ? [{ label: 'Revoke Assignment', icon: ShieldOff, danger: true, onClick: () => openStatus(assignment, 'REVOKED') }] : []),
+    </>} emptyAction={<Button variant="secondary" size="sm" onClick={() => { setSearch(''); setBranchFilter(''); setRoleFilter(''); setStatusFilter(''); }}>{t('common.resetFilters')}</Button>} renderActions={canUpdateManagers ? (assignment) => [
+      ...(assignment.status === 'ACTIVE' ? [{ key: 'suspend', label: t('managers.suspendAction'), icon: Pause, onClick: () => openStatus(assignment, 'SUSPENDED') }] : []),
+      ...(assignment.status === 'SUSPENDED' ? [{ key: 'activate', label: t('managers.activateAction'), icon: Play, onClick: () => openStatus(assignment, 'ACTIVE') }] : []),
+      ...(assignment.status !== 'REVOKED' ? [{ key: 'revoke', label: t('managers.revokeAction'), icon: ShieldOff, danger: true, onClick: () => openStatus(assignment, 'REVOKED') }] : []),
     ] : undefined} />
-    <Modal isOpen={createOpen} onClose={closeCreate} title="Add Assignment" subtitle="Assign an existing user to a branch with the MANAGER or STAFF role." footer={<>
-      <Button variant="secondary" onClick={closeCreate} disabled={createWrite.phase !== 'ready'}>Cancel</Button>
-      {['uncertain', 'checking'].includes(createWrite.phase) ? <Button variant="primary" onClick={checkCreateResult} disabled={createWrite.phase === 'checking'}>{createWrite.phase === 'checking' ? 'Đang kiểm tra…' : 'Kiểm tra kết quả'}</Button> : <Button variant="primary" type="submit" form="assignment-form" disabled={createWrite.phase !== 'ready' || optionsError !== ''}>{createWrite.phase === 'saving' ? 'Saving…' : createWrite.snapshot ? 'Thử lưu lại' : 'Create Assignment'}</Button>}
+    <Modal isOpen={createOpen} onClose={closeCreate} title={t('managers.addAssignment')} subtitle={t('managers.createModalSubtitle')} footer={<>
+      <Button variant="secondary" onClick={closeCreate} disabled={createWrite.phase !== 'ready'}>{t('common.cancel')}</Button>
+      {['uncertain', 'checking'].includes(createWrite.phase) ? <Button variant="primary" onClick={checkCreateResult} disabled={createWrite.phase === 'checking'}>{createWrite.phase === 'checking' ? t('common.checking') : t('common.checkResult')}</Button> : <Button variant="primary" type="submit" form="assignment-form" disabled={createWrite.phase !== 'ready' || optionsError !== ''}>{createWrite.phase === 'saving' ? t('common.saving') : createWrite.snapshot ? t('common.retrySave') : t('managers.createBtn')}</Button>}
     </>}>
       <form id="assignment-form" onSubmit={handleCreateSubmit} noValidate>
         {formError ? <div className="form-error" role="alert">{formError}</div> : null}
-        {optionsError ? <div role="alert"><p className="form-error">{optionsError}</p><Button variant="secondary" size="sm" onClick={refreshOptions}>Retry Options</Button></div> : null}
+        {optionsError ? <div role="alert"><p className="form-error">{optionsError}</p><Button variant="secondary" size="sm" onClick={refreshOptions}>{t('managers.retryOptions')}</Button></div> : null}
         <div className="form-grid">
           <div className="form-field form-field--full">
-            <label htmlFor="assignment-email" className="form-label">Email <span className="form-required">*</span></label>
-            <input id="assignment-email" type="email" className={`form-input ${formErrors.email ? 'form-input--error' : ''}`.trim()} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} maxLength={255} placeholder="name@marumo-cinemas.com" />
+            <label htmlFor="assignment-email" className="form-label">{t('common.email')} <span className="form-required">*</span></label>
+            <input id="assignment-email" type="email" className={`form-input ${formErrors.email ? 'form-input--error' : ''}`.trim()} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} maxLength={255} placeholder={t('managers.emailPlaceholder')} />
             {formErrors.email ? <span className="form-error">{formErrors.email}</span> : null}
-            <span className="form-hint">Người dùng phải đã có tài khoản ACTIVE và không giữ vai trò ADMIN.</span>
+            <span className="form-hint">{t('managers.emailHint')}</span>
           </div>
           <div className="form-field">
-            <label htmlFor="assignment-branch" className="form-label">Branch <span className="form-required">*</span></label>
+            <label htmlFor="assignment-branch" className="form-label">{t('managers.branchField')} <span className="form-required">*</span></label>
             <select id="assignment-branch" className={`form-select ${formErrors.branchId ? 'form-select--error' : ''}`.trim()} value={form.branchId} onChange={(event) => setForm({ ...form, branchId: event.target.value })}>
-              <option value="">Select branch</option>
+              <option value="">{t('managers.selectBranch')}</option>
               {options.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name} ({branch.code})</option>)}
             </select>
             {formErrors.branchId ? <span className="form-error">{formErrors.branchId}</span> : null}
           </div>
           <div className="form-field">
-            <label htmlFor="assignment-role" className="form-label">Role <span className="form-required">*</span></label>
+            <label htmlFor="assignment-role" className="form-label">{t('managers.roleField')} <span className="form-required">*</span></label>
             <select id="assignment-role" className={`form-select ${formErrors.roleCode ? 'form-select--error' : ''}`.trim()} value={form.roleCode} onChange={(event) => setForm({ ...form, roleCode: event.target.value })}>
-              <option value="">Select role</option>
-              {options.roles.map((role) => <option key={role.code} value={role.code}>{role.name}</option>)}
+              <option value="">{t('managers.selectRole')}</option>
+              {options.roles.map((role) => <option key={role.code} value={role.code}>{tRole(role.code, role.name)}</option>)}
             </select>
             {formErrors.roleCode ? <span className="form-error">{formErrors.roleCode}</span> : null}
           </div>
           <div className="form-field">
-            <label htmlFor="assignment-starts-at" className="form-label">Starts At</label>
+            <label htmlFor="assignment-starts-at" className="form-label">{t('managers.startsAtField')}</label>
             <input id="assignment-starts-at" type="datetime-local" className="form-input" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} />
-            <span className="form-hint">Bỏ trống để bắt đầu từ thời điểm hiện tại.</span>
+            <span className="form-hint">{t('managers.startsAtHint')}</span>
           </div>
           <div className="form-field">
-            <label htmlFor="assignment-ends-at" className="form-label">Ends At</label>
+            <label htmlFor="assignment-ends-at" className="form-label">{t('managers.endsAtField')}</label>
             <input id="assignment-ends-at" type="datetime-local" className="form-input" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} />
             {formErrors.endsAt ? <span className="form-error">{formErrors.endsAt}</span> : null}
           </div>
         </div>
       </form>
     </Modal>
-    <Modal isOpen={Boolean(statusTarget)} onClose={() => { if (!patching) { setStatusTarget(null); setStatusError(''); } }} title={statusTarget ? STATUS_ACTIONS[statusTarget.nextStatus] : ''} subtitle={statusTarget ? `${statusTarget.user.name} · ${statusTarget.user.email} · ${statusTarget.branch.name}` : ''} size="sm" footer={<>
-      <Button variant="secondary" onClick={() => { setStatusTarget(null); setStatusError(''); }} disabled={patching}>Keep Assignment</Button>
-      <Button variant={statusTarget?.nextStatus === 'REVOKED' ? 'danger' : 'primary'} onClick={changeStatus} disabled={patching}>{patching ? 'Saving...' : statusError ? 'Retry' : statusTarget ? STATUS_ACTIONS[statusTarget.nextStatus] : ''}</Button>
+    <Modal isOpen={Boolean(statusTarget)} onClose={() => { if (!patching) { setStatusTarget(null); setStatusError(''); } }} title={statusTarget ? t(STATUS_ACTION_KEYS[statusTarget.nextStatus]) : ''} subtitle={statusTarget ? `${statusTarget.user.name} · ${statusTarget.user.email} · ${statusTarget.branch.name}` : ''} size="sm" footer={<>
+      <Button variant="secondary" onClick={() => { setStatusTarget(null); setStatusError(''); }} disabled={patching}>{t('managers.keepAssignment')}</Button>
+      <Button variant={statusTarget?.nextStatus === 'REVOKED' ? 'danger' : 'primary'} onClick={changeStatus} disabled={patching}>{patching ? t('common.saving') : statusError ? t('common.retry') : statusTarget ? t(STATUS_ACTION_KEYS[statusTarget.nextStatus]) : ''}</Button>
     </>}>
-      {statusTarget?.nextStatus === 'SUSPENDED' ? <p>Tạm dừng phân công chặn quyền theo phân công này từ request kế tiếp. Phiên hiện có không bị thu hồi và phân công có thể kích hoạt lại.</p> : null}
-      {statusTarget?.nextStatus === 'ACTIVE' ? <p>Kích hoạt lại phân công để người dùng nhận lại quyền theo phân công này từ request kế tiếp.</p> : null}
-      {statusTarget?.nextStatus === 'REVOKED' ? <p>Thu hồi là trạng thái chấm dứt và không thể đổi sang trạng thái khác. Muốn gán lại, tạo phân công mới sau khi thu hồi. Vai trò trong user_roles không bị thay đổi.</p> : null}
+      {statusTarget?.nextStatus === 'SUSPENDED' ? <p>{t('managers.suspendDescription')}</p> : null}
+      {statusTarget?.nextStatus === 'ACTIVE' ? <p>{t('managers.activateDescription')}</p> : null}
+      {statusTarget?.nextStatus === 'REVOKED' ? <p>{t('managers.revokeDescription')}</p> : null}
       {statusError ? <p className="form-error" role="alert">{statusError}</p> : null}
     </Modal>
   </div>;

@@ -5,6 +5,7 @@ import { Button } from '../components/common/Button.jsx';
 import { EmptyState } from '../components/common/EmptyState.jsx';
 import { LoginPage } from '../pages/Auth/LoginPage.jsx';
 import { BookingsPage } from '../pages/Bookings/BookingsPage.jsx';
+import { CinemaDetailPage } from '../pages/Cinemas/CinemaDetailPage.jsx';
 import { CinemasPage } from '../pages/Cinemas/CinemasPage.jsx';
 import { DashboardPage } from '../pages/Dashboard/DashboardPage.jsx';
 import { ManagersPage } from '../pages/Managers/ManagersPage.jsx';
@@ -15,19 +16,27 @@ import { SettingsPage } from '../pages/Settings/SettingsPage.jsx';
 import { ShowtimesPage } from '../pages/Showtimes/ShowtimesPage.jsx';
 import { UsersPage } from '../pages/Users/UsersPage.jsx';
 import { useAdminStore } from '../hooks/useAdminStore.jsx';
+import { useLocale } from '../i18n/useLocale.js';
 
 function PermissionDenied() {
+  const { t } = useLocale();
   return (
     <div className="admin-content" style={{ padding: 24 }}>
-      <EmptyState icon={ShieldAlert} title="Bạn không có quyền truy cập trang này." description="Hãy liên hệ quản trị viên nếu bạn cho rằng đây là nhầm lẫn." action={<Button variant="secondary" onClick={() => window.history.back()}>Quay lại</Button>} />
+      <EmptyState
+        icon={ShieldAlert}
+        title={t('routes.deniedTitle')}
+        description={t('routes.deniedDescription')}
+        action={<Button variant="secondary" onClick={() => window.history.back()}>{t('routes.goBack')}</Button>}
+      />
     </div>
   );
 }
 
 function PermissionRoute({ allowed, children }) {
   const { sessionStatus } = useAdminStore();
+  const { bindDocumentLocale } = useLocale();
   const location = useLocation();
-  if (sessionStatus === 'loading') return <div className="admin-shell verifying"><Loader2 className="spin" size={32} aria-hidden="true" /></div>;
+  if (sessionStatus === 'loading') return <div className="admin-shell verifying" ref={bindDocumentLocale}><Loader2 className="spin" size={32} aria-hidden="true" /></div>;
   if (sessionStatus !== 'authenticated') return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   return allowed ? children : <PermissionDenied />;
 }
@@ -40,6 +49,7 @@ export function AppRoutes() {
       <Route element={<AdminLayout />}>
         <Route path="/" element={<PermissionRoute allowed={canReadReports}><DashboardPage /></PermissionRoute>} />
         <Route path="/cinemas" element={<PermissionRoute allowed={canReadCinemas}><CinemasPage /></PermissionRoute>} />
+        <Route path="/cinemas/:branchId" element={<PermissionRoute allowed={canReadCinemas}><CinemaDetailPage /></PermissionRoute>} />
         <Route path="/movies" element={<PermissionRoute allowed={canReadMovies}><MoviesPage /></PermissionRoute>} />
         <Route path="/showtimes" element={<PermissionRoute allowed={canCreateShowtimes}><ShowtimesPage /></PermissionRoute>} />
         <Route path="/bookings" element={<PermissionRoute allowed={canReadBookings}><BookingsPage /></PermissionRoute>} />

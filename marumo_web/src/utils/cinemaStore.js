@@ -162,10 +162,9 @@ export function createCinemaStore(fetchImpl) {
     return promise;
   }
 
-  function loadShowtimes(code, date, days, force) {
+  function loadShowtimes(code, date, days) {
     const key = scheduleKey(code, date, days);
     const current = scheduleOf(code, date, days);
-    if (!force && current.status === 'ready') return Promise.resolve(current);
     const pending = scheduleRequests.get(key);
     if (pending) return pending;
 
@@ -224,10 +223,10 @@ export function createCinemaStore(fetchImpl) {
       return loadDetail(code, true);
     },
     ensureShowtimes(code, date, days = 1) {
-      return loadShowtimes(code, date, days, false);
+      return loadShowtimes(code, date, days);
     },
     reloadShowtimes(code, date, days = 1) {
-      return loadShowtimes(code, date, days, true);
+      return loadShowtimes(code, date, days);
     },
   };
 }

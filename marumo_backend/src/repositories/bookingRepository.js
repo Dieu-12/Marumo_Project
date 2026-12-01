@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import sql from 'mssql';
 import { HttpError } from '../utils/validation.js';
 import { memoryStamp, publicShowtime } from './catalogRepository.js';
+import { bookableShowtimeSql, showtimeSalesSql } from './showtimeEligibility.js';
 import { SAIGON_OFFSET_MS, DEFAULT_HOLD_MINUTES, MAX_HOLD_MINUTES, BOOKING_CODE_ALPHABET } from '../constants/booking.js';
 
 const BOOKING_CODE_ATTEMPTS = 3;
@@ -263,12 +264,13 @@ function isUniqueViolation(error) {
   return error?.number === 2627 || error?.number === 2601;
 }
 
-async function releaseExpiredForShowtime(run, showtimeId) {
+async function releaseExpiredForShowtime(run, showtimeId, at = Date.now()) {
   const expired = await run()
     .input('showtimeId', sql.BigInt, showtimeId)
+    .input('expiresAt', sql.DateTime2, saigonWall(at))
     .query(`SELECT b.booking_id FROM dbo.bookings b
       JOIN dbo.booking_statuses st ON st.booking_status_id = b.booking_status_id
-      WHERE b.showtime_id = @showtimeId AND st.status_code = 'PENDING_PAYMENT' AND b.expires_at <= SYSDATETIME();`);
+      WHERE b.showtime_id = @showtimeId AND st.status_code = 'PENDING_PAYMENT' AND b.expires_at <= @expiresAt;`);
   for (const row of expired.recordset) {
     await run()
       .input('booking_id', sql.BigInt, row.booking_id)
@@ -340,6 +342,11 @@ export function createMemoryBookingRepository(movieRepository) {
     },
     async releaseExpiredShowtimeBookings({ showtimeId }, at) {
       sweepExpired(showtimeId, at);
+    },
+    async releaseExpiredPublicBookings(_query, at) {
+      for (const showtimeId of new Set([...bookings.values()].map(booking => booking.showtimeId))) {
+        sweepExpired(showtimeId, at);
+      }
     },
     async createBooking({ userId, sessionId, showtimeId, seatIds, requestId }, at) {
       const requestCode = requestId ? requestBookingCode(userId, requestId) : null;
@@ -490,7 +497,7 @@ export function createSqlBookingRepository(pool) {
   }
 
   async function createBooking({ userId, sessionId, showtimeId, seatIds, items = [], promoCode = null, requestId }, at) {
-    await releaseExpiredForShowtime(() => pool.request(), showtimeId);
+    await releaseExpiredForShowtime(() => pool.request(), showtimeId, at);
     const requestCode = requestId ? requestBookingCode(userId, requestId) : null;
     const tx = new sql.Transaction(pool);
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -514,15 +521,14 @@ export function createSqlBookingRepository(pool) {
       }
       const showtimeResult = await run()
         .input('showtimeId', sql.BigInt, showtimeId)
+        .input('showtimeNow', sql.DateTime2, new Date(at))
         .query(`SELECT CONVERT(varchar(20), s.showtime_id) AS id, CONVERT(varchar(20), s.branch_id) AS branchId,
             CONVERT(varchar(20), s.auditorium_id) AS auditoriumId,
-            CASE WHEN s.start_at > SYSUTCDATETIME()
-              AND (s.sales_open_at IS NULL OR s.sales_open_at <= SYSUTCDATETIME())
-              AND (s.sales_close_at IS NULL OR s.sales_close_at > SYSUTCDATETIME())
+            CASE WHEN ${bookableShowtimeSql('@showtimeNow')}
             THEN 1 ELSE 0 END AS bookable
           FROM dbo.showtimes s WITH (UPDLOCK, HOLDLOCK)
           JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
-          WHERE s.showtime_id = @showtimeId AND st.status_code IN ('SCHEDULED','OPEN_FOR_BOOKING');`);
+          WHERE s.showtime_id = @showtimeId;`);
       const showtime = showtimeResult.recordset[0];
       if (!showtime) throw showtimeNotFound();
       if (showtime.bookable !== 1) throw showtimeNotBookable();
@@ -625,21 +631,18 @@ export function createSqlBookingRepository(pool) {
         ${BOOKING_SEAT_ORDER}`)).recordset;
   }
 
-  async function getShowtimeFnb({ showtimeId }) {
+  async function getShowtimeFnb({ showtimeId }, at = Date.now()) {
     const { recordsets: [showtimes, itemRows, comboRows] } = await pool.request()
       .input('showtimeId', sql.BigInt, showtimeId)
-      .query(`DECLARE @utcNow datetime2 = SYSUTCDATETIME();
-        DECLARE @showtimeNow datetime2 = DATEADD(HOUR, 7, @utcNow);
+      .input('utcNow', sql.DateTime2, new Date(at))
+      .query(`DECLARE @showtimeNow datetime2 = @utcNow;
         DECLARE @branchId bigint;
 
         SELECT @branchId = s.branch_id
         FROM dbo.showtimes s
         JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
         WHERE s.showtime_id = @showtimeId
-          AND st.status_code IN ('SCHEDULED', 'OPEN_FOR_BOOKING')
-          AND s.start_at > @showtimeNow
-          AND (s.sales_open_at IS NULL OR s.sales_open_at <= @showtimeNow)
-          AND (s.sales_close_at IS NULL OR s.sales_close_at > @showtimeNow);
+          AND ${showtimeSalesSql('@showtimeNow')};
 
         SELECT 1 AS bookable WHERE @branchId IS NOT NULL;
 
@@ -689,8 +692,26 @@ export function createSqlBookingRepository(pool) {
 
   return {
     getShowtimeFnb,
-    async releaseExpiredShowtimeBookings({ showtimeId }) {
-      await releaseExpiredForShowtime(() => pool.request(), showtimeId);
+    async releaseExpiredShowtimeBookings({ showtimeId }, at) {
+      await releaseExpiredForShowtime(() => pool.request(), showtimeId, at);
+    },
+    async releaseExpiredPublicBookings({ movieId = null, branchId = null, from, to }, at) {
+      const expired = await pool.request()
+        .input('movieId', sql.BigInt, movieId).input('branchId', sql.BigInt, branchId)
+        .input('from', sql.DateTime2, from).input('to', sql.DateTime2, to)
+        .input('at', sql.DateTime2, new Date(at)).input('expiresAt', sql.DateTime2, saigonWall(at))
+        .query(`SELECT DISTINCT CONVERT(varchar(20), s.showtime_id) AS id
+          FROM dbo.bookings b
+          JOIN dbo.booking_statuses bs ON bs.booking_status_id = b.booking_status_id
+          JOIN dbo.showtimes s ON s.showtime_id = b.showtime_id
+          JOIN dbo.movie_versions mv ON mv.movie_version_id = s.movie_version_id
+          WHERE bs.status_code = 'PENDING_PAYMENT' AND b.expires_at <= @expiresAt
+            AND s.start_at > @at AND s.start_at >= @from AND s.start_at <= @to
+            AND (@movieId IS NULL OR mv.movie_id = @movieId)
+            AND (@branchId IS NULL OR s.branch_id = @branchId);`);
+      for (const showtime of expired.recordset) {
+        await releaseExpiredForShowtime(() => pool.request(), showtime.id, at);
+      }
     },
     createBooking,
     async scanBooking({ userId, branchId, bookingCode, deviceCode }, at) {

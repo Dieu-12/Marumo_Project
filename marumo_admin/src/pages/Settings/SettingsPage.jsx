@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { Loader2, RotateCcw, Save } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
+import { useLocale } from '../../i18n/useLocale.js';
 import { adminApi, apiErrorMessage } from '../../utils/adminApi.js';
 import { Button } from '../../components/common/Button.jsx';
 import { PageHeader } from '../../components/common/PageHeader.jsx';
@@ -9,22 +10,22 @@ import './SettingsPage.css';
 const SETTING_FIELDS = [
   {
     key: 'BOOKING_HOLD_MINUTES',
-    label: 'Seat hold duration',
-    description: 'Minutes before an unpaid booking releases its seats. Changes apply to new bookings.',
+    labelKey: 'settings.holdMinutes.label',
+    descKey: 'settings.holdMinutes.desc',
     minimum: 1,
     maximum: 120,
   },
   {
     key: 'LOYALTY_EARN_VND_PER_POINT',
-    label: 'VND spent to earn one Marumo Point',
-    description: 'The conversion rate used for future point earnings. Historical points do not change.',
+    labelKey: 'settings.loyaltyEarn.label',
+    descKey: 'settings.loyaltyEarn.desc',
     minimum: 1,
     maximum: 2147483647,
   },
   {
     key: 'LOYALTY_REDEEM_VND_PER_POINT',
-    label: 'VND paid by one Marumo Point',
-    description: 'The conversion rate used for future point redemptions. Historical payments do not change.',
+    labelKey: 'settings.loyaltyRedeem.label',
+    descKey: 'settings.loyaltyRedeem.desc',
     minimum: 1,
     maximum: 2147483647,
   },
@@ -50,6 +51,7 @@ function matchesSettings(response, snapshot) {
 
 export function SettingsPage() {
   const { canUpdateSettings, pushToast } = useAdminStore();
+  const { t } = useLocale();
   const [branches, setBranches] = useState([]);
   const [branchId, setBranchId] = useState(null);
   const [settings, setSettings] = useState(null);
@@ -126,13 +128,14 @@ export function SettingsPage() {
     const parsed = {};
     for (const key of keys) {
       const definition = SETTING_FIELDS.find((field) => field.key === key);
+      const label = definition ? t(definition.labelKey) : key;
       const rawValue = formValues[key];
       if (!definition || typeof rawValue !== 'string' || !/^[1-9][0-9]*$/.test(rawValue)) {
-        throw new Error(`${definition?.label ?? key} must be a positive whole number.`);
+        throw new Error(t('settings.errWholeNumber', { label }));
       }
       const value = Number(rawValue);
       if (!Number.isSafeInteger(value) || value < definition.minimum || value > definition.maximum) {
-        throw new Error(`${definition.label} must be between ${definition.minimum} and ${definition.maximum}.`);
+        throw new Error(t('settings.errRange', { label, min: definition.minimum, max: definition.maximum }));
       }
       parsed[key] = value;
     }
@@ -150,7 +153,7 @@ export function SettingsPage() {
       if (sequence !== loadSequence.current) return;
       applySettings(response);
       setWriteState(READY_WRITE);
-      pushToast('Settings saved.');
+      pushToast(t('settings.toastSaved'));
     } catch (error) {
       if (sequence !== loadSequence.current) return;
       setSaveError(apiErrorMessage(error));
@@ -173,12 +176,12 @@ export function SettingsPage() {
       if (matchesSettings(response, snapshot)) {
         applySettings(response);
         setWriteState(READY_WRITE);
-        pushToast('Settings confirmed on server.');
+        pushToast(t('settings.toastConfirmed'));
         return;
       }
       setSettings(response.settings);
       setWriteState(READY_WRITE);
-      setSaveError('Đã kiểm tra máy chủ. Thay đổi chưa được xác nhận. Kiểm tra giá trị trước khi lưu lại.');
+      setSaveError(t('settings.checkUnconfirmed'));
     } catch (error) {
       if (controller.signal.aborted || sequence !== loadSequence.current) return;
       setWriteState({ phase: 'uncertain', snapshot });
@@ -208,13 +211,13 @@ export function SettingsPage() {
   return (
     <div ref={pageRef}>
       <PageHeader
-        title="System Settings"
-        subtitle="Change the configuration values that the booking and loyalty services use."
+        title={t('settings.title')}
+        subtitle={t('settings.subtitle')}
         actions={(
           <label className="settings-scope-field">
-            <span>Scope</span>
+            <span>{t('settings.scope')}</span>
             <select className="form-select" value={branchId ?? ''} disabled={loading || writeLocked} onChange={handleScopeChange}>
-              <option value="">System-wide</option>
+              <option value="">{t('settings.systemWide')}</option>
               {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </select>
           </label>
@@ -225,13 +228,13 @@ export function SettingsPage() {
         <div className="settings-error" role="alert">
           <span>{loadError}</span>
           <Button variant="secondary" size="sm" onClick={() => loadSettings(branchId, branchId)} disabled={loading}>
-            Retry
+            {t('common.retry')}
           </Button>
         </div>
       ) : null}
       {saveError ? <div className="settings-error" role="alert">{saveError}</div> : null}
       {loading && !settings ? (
-        <div className="settings-loading" role="status"><Loader2 className="spin" size={20} aria-hidden="true" /> Loading settings from SQL...</div>
+        <div className="settings-loading" role="status"><Loader2 className="spin" size={20} aria-hidden="true" /> {t('settings.loadingSql')}</div>
       ) : null}
 
       {settings ? (
@@ -242,8 +245,8 @@ export function SettingsPage() {
                 const branchReadOnly = branchId !== null && field.key !== 'BOOKING_HOLD_MINUTES';
                 return (
                   <div className="settings-field" key={field.key}>
-                    <label htmlFor={`setting-${field.key}`} className="form-label">{field.label}</label>
-                    <p className="settings-description">{field.description}</p>
+                    <label htmlFor={`setting-${field.key}`} className="form-label">{t(field.labelKey)}</label>
+                    <p className="settings-description">{t(field.descKey)}</p>
                     <input
                       id={`setting-${field.key}`}
                       className="form-input"
@@ -259,11 +262,11 @@ export function SettingsPage() {
                     {field.key === 'BOOKING_HOLD_MINUTES' && branchId !== null ? (
                       <div className="settings-source">
                         {holdSetting?.source === 'BRANCH'
-                          ? 'Branch override. New bookings use this value.'
-                          : 'Inherited system value. Saving creates a branch override.'}
+                          ? t('settings.branchOverrideNote')
+                          : t('settings.branchInheritedNote')}
                       </div>
                     ) : null}
-                    {branchReadOnly ? <div className="settings-source">This rate is configured system-wide.</div> : null}
+                    {branchReadOnly ? <div className="settings-source">{t('settings.systemOnlyNote')}</div> : null}
                   </div>
                 );
               })}
@@ -273,18 +276,18 @@ export function SettingsPage() {
               {branchId !== null && holdSetting?.source === 'BRANCH' ? (
                 <Button variant="secondary" onClick={clearBranchOverride} disabled={!canUpdateSettings || writeLocked || loading || Boolean(loadError)}>
                   <RotateCcw size={15} aria-hidden="true" />
-                  <span>Use system value</span>
+                  <span>{t('settings.useSystemValue')}</span>
                 </Button>
               ) : null}
               {writeState.phase === 'uncertain' || checking ? (
                 <Button variant="primary" type="button" onClick={checkWriteResult} disabled={checking}>
                   {checking ? <Loader2 className="spin" size={15} aria-hidden="true" /> : null}
-                  <span>{checking ? 'Đang kiểm tra...' : 'Kiểm tra kết quả'}</span>
+                  <span>{checking ? t('common.checking') : t('common.checkResult')}</span>
                 </Button>
               ) : (
                 <Button variant="primary" type="submit" disabled={!canUpdateSettings || writeLocked || loading || Boolean(loadError)}>
                   {saving ? <Loader2 className="spin" size={15} aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}
-                  <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+                  <span>{saving ? t('common.saving') : t('settings.saveBtn')}</span>
                 </Button>
               )}
             </div>

@@ -46,10 +46,8 @@ export function createSeatStore(fetchImpl) {
   const request = (path) =>
     httpJson(path, { fetchImpl });
 
-  const loadSeats = (showtimeId, force = false) => {
+  const loadSeats = (showtimeId) => {
     if (!showtimeId) return Promise.resolve(null);
-    const current = state.byShowtime[showtimeId];
-    if (!force && current?.status === 'ready') return Promise.resolve(current);
     const pending = requests.get(showtimeId);
     if (pending) return pending;
 

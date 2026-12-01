@@ -10,8 +10,9 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
+import { useLocale } from '../../i18n/useLocale.js';
 import { adminApi, apiErrorMessage } from '../../utils/adminApi.js';
-import { formatCompactCurrency, formatCurrency, formatNumber } from '../../utils/formatters.js';
+import { formatCompactCurrency, formatCurrency, formatDateTime, formatNumber } from '../../utils/formatters.js';
 import { BookingStatusChart } from '../../components/charts/BookingStatusChart.jsx';
 import { BookingVolumeChart } from '../../components/charts/BookingVolumeChart.jsx';
 import { CinemaRevenueChart } from '../../components/charts/CinemaRevenueChart.jsx';
@@ -20,26 +21,19 @@ import { Button } from '../../components/common/Button.jsx';
 import { PageHeader } from '../../components/common/PageHeader.jsx';
 import './DashboardPage.css';
 
-const WINDOW_OPTIONS = [
-  { key: 'day', label: 'Day' },
-  { key: 'week', label: 'Week' },
-  { key: 'month', label: 'Month' },
-  { key: 'year', label: 'Year' },
-];
-
+const WINDOW_KEYS = ['day', 'week', 'month', 'year'];
 const EMPTY_BRANCHES = [];
 
-const STATUS_META = {
-  PENDING_PAYMENT: { label: 'Chờ thanh toán', color: '#F59E0B' },
-  CONFIRMED: { label: 'Đã xác nhận', color: '#2563EB' },
-  EXPIRED: { label: 'Đã hết hạn', color: '#9CA3AF' },
-  CANCELLED: { label: 'Đã hủy', color: '#DC2626' },
+const STATUS_COLORS = {
+  PENDING_PAYMENT: '#F59E0B',
+  CONFIRMED: '#2563EB',
+  EXPIRED: '#9CA3AF',
+  CANCELLED: '#DC2626',
 };
-
-const WINDOW_LABELS = { day: 'hôm nay', week: '7 ngày qua', month: 'tháng này', year: 'năm nay' };
 
 export function DashboardPage() {
   const { canReadReports, expireSession } = useAdminStore();
+  const { locale, t, tStatus } = useLocale();
   const [windowKey, setWindowKey] = useState('month');
   const [branchId, setBranchId] = useState('');
   const [branches, setBranches] = useState(EMPTY_BRANCHES);
@@ -130,12 +124,12 @@ export function DashboardPage() {
   const statusDist = useMemo(() => {
     if (!summary) return [];
     return summary.statusDistribution
-      .map((row) => ({ name: STATUS_META[row.status].label, value: row.count, color: STATUS_META[row.status].color }))
+      .map((row) => ({ name: tStatus(row.status), value: row.count, color: STATUS_COLORS[row.status] || '#9CA3AF' }))
       .filter((row) => row.value > 0);
-  }, [summary]);
+  }, [summary, tStatus]);
 
   const branchChartData = useMemo(
-    () => (summary ? summary.branchRevenue.slice(0, 6).map((row) => ({ name: row.branch.name, revenue: row.revenue })) : []),
+    () => (summary ? summary.branchRevenue.slice(0, 6).map((row) => ({ id: row.branch.id, name: row.branch.name, revenue: row.revenue, bookings: row.bookings })) : []),
     [summary]
   );
 
@@ -143,25 +137,25 @@ export function DashboardPage() {
 
   const kpiCards = summary
     ? [
-        { title: 'Total Revenue', value: formatCompactCurrency(summary.kpis.revenue), note: WINDOW_LABELS[summary.window], icon: DollarSign, primary: true },
-        { title: 'Confirmed Bookings', value: formatNumber(summary.kpis.bookings), note: WINDOW_LABELS[summary.window], icon: Ticket },
-        { title: 'Tickets Sold', value: formatNumber(summary.kpis.tickets), note: WINDOW_LABELS[summary.window], icon: TrendingUp },
-        { title: 'F&B Orders', value: formatNumber(summary.kpis.fnbOrders), note: WINDOW_LABELS[summary.window], icon: Sandwich },
-        { title: 'Points Redeemed', value: formatNumber(summary.kpis.pointsRedeemed), note: WINDOW_LABELS[summary.window], icon: Gift },
-        { title: 'Active Branches', value: formatNumber(summary.kpis.activeBranches), note: 'đang hoạt động', icon: Building2 },
+        { key: 'revenue', title: t('dashboard.kpi.totalRevenue'), value: formatCompactCurrency(summary.kpis.revenue, locale), note: t(`dashboard.windowNote.${summary.window}`), icon: DollarSign, primary: true },
+        { key: 'bookings', title: t('dashboard.kpi.confirmedBookings'), value: formatNumber(summary.kpis.bookings, locale), note: t(`dashboard.windowNote.${summary.window}`), icon: Ticket },
+        { key: 'tickets', title: t('dashboard.kpi.ticketsSold'), value: formatNumber(summary.kpis.tickets, locale), note: t(`dashboard.windowNote.${summary.window}`), icon: TrendingUp },
+        { key: 'fnb', title: t('dashboard.kpi.fnbOrders'), value: formatNumber(summary.kpis.fnbOrders, locale), note: t(`dashboard.windowNote.${summary.window}`), icon: Sandwich },
+        { key: 'points', title: t('dashboard.kpi.pointsRedeemed'), value: formatNumber(summary.kpis.pointsRedeemed, locale), note: t(`dashboard.windowNote.${summary.window}`), icon: Gift },
+        { key: 'branches', title: t('dashboard.kpi.activeBranches'), value: formatNumber(summary.kpis.activeBranches, locale), note: t('dashboard.activeNote'), icon: Building2 },
       ]
     : [];
 
   return (
     <div ref={bindDashboardPage}>
       <PageHeader
-        title="Operations Overview"
-        subtitle="Box office, ticket volume, F&B and loyalty performance read from SQL."
+        title={t('dashboard.title')}
+        subtitle={t('dashboard.subtitle')}
         actions={
           canReadReports ? (
             <Link to="/reports">
               <Button variant="secondary">
-                <span>View Full Reports</span>
+                <span>{t('dashboard.viewFullReports')}</span>
                 <ArrowRight size={15} aria-hidden="true" />
               </Button>
             </Link>
@@ -172,24 +166,24 @@ export function DashboardPage() {
       <div className="reports-filter-bar">
         <div className="reports-filter-group">
           <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
-            Kỳ báo cáo:
+            {t('dashboard.reportingPeriod')}
           </span>
-          <div className="segmented-control" role="group" aria-label="Kỳ báo cáo">
-            {WINDOW_OPTIONS.map((option) => (
+          <div className="segmented-control" role="group" aria-label={t('dashboard.reportingPeriod')}>
+            {WINDOW_KEYS.map((key) => (
               <button
-                key={option.key}
+                key={key}
                 type="button"
-                className={`segmented-btn ${windowKey === option.key ? 'segmented-btn--active' : ''}`.trim()}
-                onClick={() => changeWindow(option.key)}
+                className={`segmented-btn ${windowKey === key ? 'segmented-btn--active' : ''}`.trim()}
+                onClick={() => changeWindow(key)}
               >
-                {option.label}
+                {t(`dashboard.window.${key}`)}
               </button>
             ))}
           </div>
         </div>
         <div className="reports-filter-group">
           <label htmlFor="dashboard-branch-select" style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
-            Chi nhánh:
+            {t('dashboard.branchLabel')}
           </label>
           <select
             id="dashboard-branch-select"
@@ -197,7 +191,7 @@ export function DashboardPage() {
             value={branchId}
             onChange={changeBranch}
           >
-            <option value="">Tất cả chi nhánh</option>
+            <option value="">{t('dashboard.allBranches')}</option>
             {branches.map((branch) => (
               <option key={branch.id} value={branch.id}>
                 {branch.name}
@@ -209,27 +203,27 @@ export function DashboardPage() {
 
       {listError ? (
         <div className="data-table-error" role="alert">
-          <div className="data-table-error-title">Không tải được số liệu báo cáo</div>
+          <div className="data-table-error-title">{t('dashboard.loadErrorTitle')}</div>
           <p className="data-table-error-text">{listError}</p>
           <Button variant="secondary" size="sm" onClick={() => refresh(windowRef.current, branchRef.current)}>
-            <span>Thử lại</span>
+            <span>{t('common.retry')}</span>
           </Button>
         </div>
       ) : null}
 
-      {!listError && loading ? <div className="dashboard-state-note">Đang tải số liệu báo cáo…</div> : null}
+      {!listError && loading ? <div className="dashboard-state-note">{t('dashboard.loadingNote')}</div> : null}
 
       {!listError && !loading && !summary ? (
-        <div className="dashboard-state-note">Không có dữ liệu báo cáo.</div>
+        <div className="dashboard-state-note">{t('dashboard.emptyNote')}</div>
       ) : null}
 
       {summary ? (
         <>
-          <section className="kpi-grid" aria-label="Key performance indicators">
+          <section className="kpi-grid" aria-label={t('dashboard.kpiAria')}>
             {kpiCards.map((card) => {
               const Icon = card.icon;
               return (
-                <article key={card.title} className="kpi-card">
+                <article key={card.key} className="kpi-card">
                   <div className="kpi-card-top">
                     <span className="kpi-title">{card.title}</span>
                     <span className={`kpi-icon-box ${card.primary ? 'kpi-icon-box--primary' : ''}`.trim()}>
@@ -249,20 +243,20 @@ export function DashboardPage() {
             <div className="chart-card">
               <div className="chart-card-header">
                 <div>
-                  <h2 className="chart-card-title">Revenue Analytics</h2>
+                  <h2 className="chart-card-title">{t('dashboard.chart.revenueTitle')}</h2>
                   <p className="chart-card-subtitle tabular-nums">
-                    Tổng kỳ: <strong>{formatCurrency(summary.kpis.revenue)}</strong>
+                    {t('dashboard.chart.periodTotal')} <strong>{formatCurrency(summary.kpis.revenue)}</strong>
                   </p>
                 </div>
-                <div className="segmented-control" role="group" aria-label="Revenue timeframe">
-                  {WINDOW_OPTIONS.map((option) => (
+                <div className="segmented-control" role="group" aria-label={t('dashboard.chart.timeframeAria')}>
+                  {WINDOW_KEYS.map((key) => (
                     <button
-                      key={option.key}
+                      key={key}
                       type="button"
-                      className={`segmented-btn ${windowKey === option.key ? 'segmented-btn--active' : ''}`.trim()}
-                      onClick={() => changeWindow(option.key)}
+                      className={`segmented-btn ${windowKey === key ? 'segmented-btn--active' : ''}`.trim()}
+                      onClick={() => changeWindow(key)}
                     >
-                      {option.label}
+                      {t(`dashboard.window.${key}`)}
                     </button>
                   ))}
                 </div>
@@ -273,8 +267,8 @@ export function DashboardPage() {
             <div className="chart-card">
               <div className="chart-card-header">
                 <div>
-                  <h2 className="chart-card-title">Booking Status Distribution</h2>
-                  <p className="chart-card-subtitle">Đơn tạo trong kỳ theo trạng thái hiện tại</p>
+                  <h2 className="chart-card-title">{t('dashboard.chart.statusTitle')}</h2>
+                  <p className="chart-card-subtitle">{t('dashboard.chart.statusSubtitle')}</p>
                 </div>
               </div>
               <BookingStatusChart data={statusDist} height={215} />
@@ -285,9 +279,9 @@ export function DashboardPage() {
             <div className="chart-card">
               <div className="chart-card-header">
                 <div>
-                  <h2 className="chart-card-title">Booking Volume &amp; Ticket Sales</h2>
+                  <h2 className="chart-card-title">{t('dashboard.chart.volumeTitle')}</h2>
                   <p className="chart-card-subtitle">
-                    Đơn xác nhận so với vé bán theo kỳ ({windowKey})
+                    {t('dashboard.chart.volumeSubtitle', { window: t(`dashboard.window.${windowKey}`) })}
                   </p>
                 </div>
               </div>
@@ -297,11 +291,11 @@ export function DashboardPage() {
             <div className="chart-card">
               <div className="chart-card-header">
                 <div>
-                  <h2 className="chart-card-title">Cinema Branch Revenue</h2>
-                  <p className="chart-card-subtitle">Doanh thu giao dịch thành công theo chi nhánh</p>
+                  <h2 className="chart-card-title">{t('dashboard.chart.branchRevenueTitle')}</h2>
+                  <p className="chart-card-subtitle">{t('dashboard.chart.branchRevenueSubtitle')}</p>
                 </div>
                 <Link to="/cinemas" style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-primary)' }}>
-                  All Branches
+                  {t('dashboard.chart.allBranchesLink')}
                 </Link>
               </div>
               <CinemaRevenueChart data={branchChartData} height={260} />
@@ -312,8 +306,8 @@ export function DashboardPage() {
             <div className="chart-card">
               <div className="chart-card-header">
                 <div>
-                  <h2 className="chart-card-title">Branch Revenue &amp; Volume</h2>
-                  <p className="chart-card-subtitle">Doanh thu và đơn xác nhận theo chi nhánh trong kỳ</p>
+                  <h2 className="chart-card-title">{t('dashboard.chart.branchVolumeTitle')}</h2>
+                  <p className="chart-card-subtitle">{t('dashboard.chart.branchVolumeSubtitle')}</p>
                 </div>
               </div>
               <div className="branch-list">
@@ -324,12 +318,14 @@ export function DashboardPage() {
                       <div className="branch-item-head">
                         <div>
                           <div className="branch-item-name">
-                            {idx === 0 ? `1. ${row.branch.name} (Top Location)` : `${idx + 1}. ${row.branch.name}`}
+                            {idx === 0
+                              ? t('dashboard.topLocation', { rank: 1, name: row.branch.name })
+                              : `${idx + 1}. ${row.branch.name}`}
                           </div>
                           <div className="meta-row">
                             <span className="meta-sep">{row.branch.code}</span>
                             <span className="meta-sep">·</span>
-                            <span className="tabular-nums">{formatNumber(row.bookings)} bookings</span>
+                            <span className="tabular-nums">{t('dashboard.bookingsCount', { count: formatNumber(row.bookings, locale) })}</span>
                           </div>
                         </div>
                         <span className="branch-item-rev">{formatCurrency(row.revenue)}</span>
@@ -343,15 +339,15 @@ export function DashboardPage() {
                     </div>
                   );
                 })}
-                {summary.branchRevenue.length === 0 ? <div className="page-loading-block">Không có giao dịch trong kỳ.</div> : null}
+                {summary.branchRevenue.length === 0 ? <div className="page-loading-block">{t('dashboard.noTransactions')}</div> : null}
               </div>
             </div>
 
             <div className="chart-card">
               <div className="chart-card-header">
                 <div>
-                  <h2 className="chart-card-title">Recent Operations Activity</h2>
-                  <p className="chart-card-subtitle">Ghi audit mới nhất trong phạm vi của bạn</p>
+                  <h2 className="chart-card-title">{t('dashboard.activityTitle')}</h2>
+                  <p className="chart-card-subtitle">{t('dashboard.activitySubtitle')}</p>
                 </div>
               </div>
               <div className="activity-list">
@@ -366,11 +362,11 @@ export function DashboardPage() {
                         {activity.entityType}
                         {activity.actorEmail ? ` · ${activity.actorEmail}` : ''}
                       </div>
-                      <div className="activity-time">{new Date(activity.createdAt).toLocaleString('vi-VN')}</div>
+                      <div className="activity-time">{formatDateTime(activity.createdAt, locale)}</div>
                     </div>
                   </div>
                 ))}
-                {summary.activities.length === 0 ? <div className="page-loading-block">Chưa có ghi audit nào.</div> : null}
+                {summary.activities.length === 0 ? <div className="page-loading-block">{t('dashboard.noActivities')}</div> : null}
               </div>
             </div>
           </section>

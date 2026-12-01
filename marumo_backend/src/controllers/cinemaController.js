@@ -1,6 +1,17 @@
 import { createCinemaService } from '../services/cinemaService.js';
 import { objectFields } from '../utils/catalogValidation.js';
-import { parseCinemaId, parseBranchCode, parseBranchQuery, parseAuditoriumQuery, parseBranchShowtimeQuery, parseBranchInput, parseAuditoriumInput } from '../utils/cinemaValidation.js';
+import {
+  parseCinemaId,
+  parseBranchCode,
+  parseBranchQuery,
+  parseAuditoriumQuery,
+  parseBranchShowtimeQuery,
+  parseBranchInput,
+  parseAuditoriumInput,
+  parseSeatPatchInput,
+  parseSeatCreateInput,
+  parseSeatDeleteInput,
+} from '../utils/cinemaValidation.js';
 
 function paginated(res, key, rows, limit) {
   const items = rows.slice(0, limit);
@@ -21,6 +32,7 @@ export function createCinemaController(repository, { now = Date.now } = {}) {
     async publicShowtimes(req, res) {
       const at = now();
       const query = parseBranchShowtimeQuery(req.query, at);
+      res.set('Cache-Control', 'no-store');
       paginated(res, 'showtimes', await service.publicShowtimes(parseBranchCode(req.params.branchCode), query, at), query.limit);
     },
     async options(req, res) {
@@ -58,6 +70,22 @@ export function createCinemaController(repository, { now = Date.now } = {}) {
     async updateAuditorium(req, res) {
       objectFields(req.query, []);
       res.json({ auditorium: await service.updateAuditorium(req.session.userId, parseCinemaId(req.params.branchId), parseCinemaId(req.params.auditoriumId), parseAuditoriumInput(req.body, { partial: true })) });
+    },
+    async auditoriumSeats(req, res) {
+      objectFields(req.query, []);
+      res.json(await service.auditoriumSeats(req.session.userId, parseCinemaId(req.params.branchId), parseCinemaId(req.params.auditoriumId)));
+    },
+    async updateAuditoriumSeats(req, res) {
+      objectFields(req.query, []);
+      res.json(await service.updateAuditoriumSeats(req.session.userId, parseCinemaId(req.params.branchId), parseCinemaId(req.params.auditoriumId), parseSeatPatchInput(req.body)));
+    },
+    async createAuditoriumSeats(req, res) {
+      objectFields(req.query, []);
+      res.status(201).json(await service.createAuditoriumSeats(req.session.userId, parseCinemaId(req.params.branchId), parseCinemaId(req.params.auditoriumId), parseSeatCreateInput(req.body)));
+    },
+    async deleteAuditoriumSeats(req, res) {
+      objectFields(req.query, []);
+      res.json(await service.deleteAuditoriumSeats(req.session.userId, parseCinemaId(req.params.branchId), parseCinemaId(req.params.auditoriumId), parseSeatDeleteInput(req.body)));
     },
   };
 }

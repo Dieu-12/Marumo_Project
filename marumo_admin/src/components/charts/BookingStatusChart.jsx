@@ -1,21 +1,23 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { useLocale } from '../../i18n/useLocale.js';
 import { formatNumber } from '../../utils/formatters.js';
 import './Charts.css';
 
-function CustomTooltip({ active, payload }) {
+function CustomTooltip({ active, payload, locale, t }) {
   if (!active || !payload?.length) return null;
   const item = payload[0];
   return (
     <div className="chart-tooltip">
       <div className="chart-tooltip-row">
         <span>{item.name}</span>
-        <span className="chart-tooltip-val">{formatNumber(item.value)} orders</span>
+        <span className="chart-tooltip-val">{t('chart.ordersCount', { count: formatNumber(item.value, locale) })}</span>
       </div>
     </div>
   );
 }
 
 export function BookingStatusChart({ data, height = 220 }) {
+  const { locale, t } = useLocale();
   const total = data.reduce((acc, d) => acc + d.value, 0);
 
   return (
@@ -37,7 +39,7 @@ export function BookingStatusChart({ data, height = 220 }) {
                 <Cell key={entry.name} fill={entry.color} stroke="none" />
               ))}
             </Pie>
-            <Tooltip content={<CustomTooltip />} />
+            <Tooltip content={<CustomTooltip locale={locale} t={t} />} />
           </PieChart>
         </ResponsiveContainer>
       </div>
@@ -52,7 +54,7 @@ export function BookingStatusChart({ data, height = 220 }) {
                 aria-hidden="true"
               />
               <span>
-                {entry.name} <strong className="tabular-nums">{entry.value}</strong> ({pct}%)
+                {entry.name} <strong className="tabular-nums">{formatNumber(entry.value, locale)}</strong> ({pct}%)
               </span>
             </div>
           );
