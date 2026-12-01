@@ -9,6 +9,20 @@
   color: var(--color-text-primary);
 }
 
+.movie-title-link {
+  display: inline-block;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  text-decoration: none;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+.movie-title-link:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .movie-detail-hero {
   display: flex;
   gap: 18px;

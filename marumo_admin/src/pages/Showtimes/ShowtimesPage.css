@@ -22,3 +22,17 @@
   font-size: var(--text-sm);
   color: var(--color-text-primary);
 }
+
+.showtime-title-link {
+  display: inline-block;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  text-decoration: none;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+.showtime-title-link:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

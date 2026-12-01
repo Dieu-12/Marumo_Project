@@ -56,7 +56,13 @@ export function TopHeader({ onOpenMobileMenu }) {
   const unreadCount = notifications.filter((n) => n.unread).length;
   const pageTitle = pathname.startsWith('/cinemas/')
     ? t('routes.cinemaDetail')
-    : t(ROUTE_TITLE_KEYS[pathname] || 'routes.fallback');
+    : pathname.startsWith('/movies/')
+      ? t('routes.movieDetail')
+      : pathname.startsWith('/showtimes/')
+        ? t('routes.showtimeDetail')
+        : pathname.startsWith('/bookings/')
+          ? t('routes.bookingDetail')
+          : t(ROUTE_TITLE_KEYS[pathname] || 'routes.fallback');
   const localizedRoles = adminProfile.roleCodes?.length
     ? adminProfile.roleCodes.map((code) => tRole(code, code)).join(', ')
     : adminProfile.role;
@@ -83,7 +89,7 @@ export function TopHeader({ onOpenMobileMenu }) {
 
     movies.forEach((m) => {
       if (m.title.toLowerCase().includes(q) || (m.directorDisplay || '').toLowerCase().includes(q)) {
-        results.push({ id: m.id, title: m.title, route: '/movies' });
+        results.push({ id: m.id, title: m.title, route: `/movies/${m.id}` });
       }
     });
 

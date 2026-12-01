@@ -4,15 +4,18 @@ import { AdminLayout } from '../components/layout/AdminLayout.jsx';
 import { Button } from '../components/common/Button.jsx';
 import { EmptyState } from '../components/common/EmptyState.jsx';
 import { LoginPage } from '../pages/Auth/LoginPage.jsx';
+import { BookingDetailPage } from '../pages/Bookings/BookingDetailPage.jsx';
 import { BookingsPage } from '../pages/Bookings/BookingsPage.jsx';
 import { CinemaDetailPage } from '../pages/Cinemas/CinemaDetailPage.jsx';
 import { CinemasPage } from '../pages/Cinemas/CinemasPage.jsx';
 import { DashboardPage } from '../pages/Dashboard/DashboardPage.jsx';
 import { ManagersPage } from '../pages/Managers/ManagersPage.jsx';
+import { MovieDetailPage } from '../pages/Movies/MovieDetailPage.jsx';
 import { MoviesPage } from '../pages/Movies/MoviesPage.jsx';
 import { PromotionsPage } from '../pages/Promotions/PromotionsPage.jsx';
 import { ReportsPage } from '../pages/Reports/ReportsPage.jsx';
 import { SettingsPage } from '../pages/Settings/SettingsPage.jsx';
+import { ShowtimeDetailPage } from '../pages/Showtimes/ShowtimeDetailPage.jsx';
 import { ShowtimesPage } from '../pages/Showtimes/ShowtimesPage.jsx';
 import { UsersPage } from '../pages/Users/UsersPage.jsx';
 import { useAdminStore } from '../hooks/useAdminStore.jsx';
@@ -51,8 +54,11 @@ export function AppRoutes() {
         <Route path="/cinemas" element={<PermissionRoute allowed={canReadCinemas}><CinemasPage /></PermissionRoute>} />
         <Route path="/cinemas/:branchId" element={<PermissionRoute allowed={canReadCinemas}><CinemaDetailPage /></PermissionRoute>} />
         <Route path="/movies" element={<PermissionRoute allowed={canReadMovies}><MoviesPage /></PermissionRoute>} />
+        <Route path="/movies/:movieId" element={<PermissionRoute allowed={canReadMovies}><MovieDetailPage /></PermissionRoute>} />
         <Route path="/showtimes" element={<PermissionRoute allowed={canCreateShowtimes}><ShowtimesPage /></PermissionRoute>} />
+        <Route path="/showtimes/:showtimeId" element={<PermissionRoute allowed={canCreateShowtimes}><ShowtimeDetailPage /></PermissionRoute>} />
         <Route path="/bookings" element={<PermissionRoute allowed={canReadBookings}><BookingsPage /></PermissionRoute>} />
+        <Route path="/bookings/:bookingId" element={<PermissionRoute allowed={canReadBookings}><BookingDetailPage /></PermissionRoute>} />
         <Route path="/users" element={<PermissionRoute allowed={canReadUsers}><UsersPage /></PermissionRoute>} />
         <Route path="/managers" element={<PermissionRoute allowed={canReadManagers}><ManagersPage /></PermissionRoute>} />
         <Route path="/promotions" element={<PermissionRoute allowed={canReadPromotions}><PromotionsPage /></PermissionRoute>} />

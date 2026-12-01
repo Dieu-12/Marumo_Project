@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CalendarPlus, Edit2, RefreshCw, XCircle } from 'lucide-react';
 import { useAdminStore } from '../../hooks/useAdminStore.jsx';
 import { useLocale } from '../../i18n/useLocale.js';
@@ -109,7 +110,13 @@ export function CinemaShowtimesSection({
       sortKey: 'movieTitle',
       render: (showtime) => (
         <div>
-          <div className="movie-title">{showtime.movieTitle}</div>
+          {canManageShowtimes ? (
+            <Link to={`/showtimes/${showtime.id}`} className="movie-title cinema-branch-link">
+              {showtime.movieTitle}
+            </Link>
+          ) : (
+            <div className="movie-title">{showtime.movieTitle}</div>
+          )}
           <div className="meta-row">{showtime.versionName} · {showtime.formatName}</div>
         </div>
       ),

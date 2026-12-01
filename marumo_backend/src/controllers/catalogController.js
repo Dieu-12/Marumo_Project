@@ -61,6 +61,11 @@ export function createCatalogController(repository, { now = Date.now } = {}) {
       const nextAfter = rows.length > query.limit ? showtimes[showtimes.length - 1].id : null;
       res.status(200).json({ showtimes, nextAfter });
     },
+    async getShowtime(req, res) {
+      const showtime = await service.findShowtime(parseShowtimeId(req.params.showtimeId));
+      if (!showtime) throw new HttpError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found.');
+      res.status(200).json({ showtime });
+    },
     async listBranchShowtimes(req, res) {
       const branchId = parseMovieId(req.params.branchId);
       const branch = await repository.findAdminBranch({ userId: req.session.userId, branchId }, now());

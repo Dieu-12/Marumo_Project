@@ -50,6 +50,7 @@ export function createCatalogRouter(repository, { now = Date.now, allowedOrigins
   router.post('/showtimes', requireGlobalPermission('showtime.create'), requireWriteProof, controller.createShowtime);
   router.patch('/showtimes/:showtimeId', requireGlobalPermission('showtime.create'), requireWriteProof, controller.updateShowtime);
   router.get('/showtimes', requireGlobalPermission('showtime.create'), controller.listShowtimes);
+  router.get('/showtimes/:showtimeId', requireGlobalPermission('showtime.create'), controller.getShowtime);
   router.get('/branches/:branchId/showtimes', requireCinemaPermissions('branch.view'), controller.listBranchShowtimes);
   router.get('/branches/options', requireCinemaPermissions('branch.view'), cinema.options);
   router.get('/branches', requireCinemaPermissions('branch.view'), cinema.list);

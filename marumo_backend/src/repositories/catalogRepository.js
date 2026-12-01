@@ -455,6 +455,18 @@ export function createMemoryMovieRepository() {
         .slice(0, limit)
         .map((row) => ({ ...row, movieId: versions.get(row.movieVersionId)?.movieId, seatCount: 0 }));
     },
+    async findShowtime(showtimeId) {
+      const row = showtimes.find((candidate) => candidate.id === showtimeId);
+      if (!row) return null;
+      return {
+        ...row,
+        statusCode: row.status,
+        movieId: versions.get(row.movieVersionId)?.movieId ?? null,
+        seatCount: 0,
+        seats: [],
+        scheduleChanges: [],
+      };
+    },
   };
 }
 
@@ -996,6 +1008,67 @@ export function createSqlMovieRepository(pool) {
            AND (@movieId IS NULL OR mv.movie_id = @movieId)
          ORDER BY s.showtime_id;`);
       return result.recordset.map(mapShowtime);
+    },
+    async findShowtime(showtimeId) {
+      const result = await pool.request()
+        .input('showtimeId', sql.BigInt, showtimeId)
+        .query(`
+          SELECT ${SHOWTIME_ENRICHED_SELECT} WHERE s.showtime_id = @showtimeId;
+          SELECT
+            CONVERT(varchar(20), ss.showtime_seat_id) AS id,
+            CONVERT(varchar(20), ss.seat_id) AS seatId,
+            se.seat_code AS code,
+            se.row_label AS rowLabel,
+            se.seat_number AS seatNumber,
+            st.type_code AS typeCode,
+            st.type_name AS typeName,
+            ss.base_price AS basePrice,
+            ss.final_price AS finalPrice,
+            ss.seat_status AS status
+          FROM dbo.showtime_seats ss
+          JOIN dbo.seats se ON se.seat_id = ss.seat_id
+          JOIN dbo.seat_types st ON st.seat_type_id = se.seat_type_id
+          WHERE ss.showtime_id = @showtimeId
+          ORDER BY se.row_label, se.seat_number;
+          SELECT
+            CONVERT(varchar(20), sc.change_id) AS id,
+            sc.change_type AS changeType,
+            os.status_code AS oldStatusCode,
+            ns.status_code AS newStatusCode,
+            sc.old_start_at AS oldStartAt,
+            sc.new_start_at AS newStartAt,
+            sc.old_end_at AS oldEndAt,
+            sc.new_end_at AS newEndAt,
+            sc.change_reason AS reason,
+            u.full_name AS changedByName,
+            sc.changed_at AS changedAt
+          FROM dbo.showtime_schedule_changes sc
+          LEFT JOIN dbo.showtime_statuses os ON os.status_id = sc.old_status_id
+          LEFT JOIN dbo.showtime_statuses ns ON ns.status_id = sc.new_status_id
+          LEFT JOIN dbo.users u ON u.user_id = sc.changed_by_user_id
+          WHERE sc.showtime_id = @showtimeId
+          ORDER BY sc.changed_at DESC, sc.change_id DESC;
+        `);
+      const showtimeRow = result.recordsets[0][0];
+      if (!showtimeRow) return null;
+      const seats = result.recordsets[1].map((seat) => ({
+        ...seat,
+        basePrice: Number(seat.basePrice),
+        finalPrice: Number(seat.finalPrice),
+      }));
+      const scheduleChanges = result.recordsets[2].map((change) => ({
+        ...change,
+        oldStartAt: toStamp(change.oldStartAt),
+        newStartAt: toStamp(change.newStartAt),
+        oldEndAt: toStamp(change.oldEndAt),
+        newEndAt: toStamp(change.newEndAt),
+        changedAt: change.changedAt.toISOString(),
+      }));
+      return {
+        ...mapShowtime(showtimeRow),
+        seats,
+        scheduleChanges,
+      };
     },
   };
 }
