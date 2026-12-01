@@ -1,6 +1,14 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { HttpError } from '../utils/validation.js';
 import { parseMovieInput, parseMovieId, parseMovieQuery, parseMovieVersionInput, parseShowtimeId, parseShowtimeInput, parseShowtimePatchInput, parseShowtimeQuery } from '../utils/catalogValidation.js';
 import { createCatalogService } from '../services/catalogService.js';
+
+const UPLOAD_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/posters');
+const UPLOAD_LIMIT_BYTES = 6 * 1024 * 1024;
+const IMAGE_EXTENSION_BY_MIME = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 function requireMovie(movie) {
   if (!movie) throw new HttpError(404, 'MOVIE_NOT_FOUND', 'Movie not found.');
@@ -32,6 +40,19 @@ export function createCatalogController(repository, { now = Date.now } = {}) {
       const id = parseMovieId(req.params.movieId);
       const movie = requireMovie(await service.updateMovie(id, parseMovieInput(req.body, { partial: true })));
       res.status(200).json({ movie });
+    },
+    async uploadMoviePoster(req, res) {
+      const dataUrl = req.body?.dataUrl;
+      const match = typeof dataUrl === 'string' && dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) throw new HttpError(400, 'INVALID_INPUT', 'A png, jpeg, or webp image data URL is required.');
+      const buffer = Buffer.from(match[2], 'base64');
+      if (buffer.length === 0 || buffer.length > UPLOAD_LIMIT_BYTES) {
+        throw new HttpError(400, 'INVALID_INPUT', 'Poster image must be 6 MB or smaller.');
+      }
+      await mkdir(UPLOAD_DIR, { recursive: true });
+      const fileName = `poster-${Date.now()}-${randomUUID()}.${IMAGE_EXTENSION_BY_MIME[match[1]]}`;
+      await writeFile(path.join(UPLOAD_DIR, fileName), buffer);
+      res.status(201).json({ url: `/public/posters/${fileName}` });
     },
     async createMovieVersion(req, res) {
       const movieId = parseMovieId(req.params.movieId);

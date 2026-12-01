@@ -44,6 +44,7 @@ export function createCatalogRouter(repository, { now = Date.now, allowedOrigins
   router.get('/movies', requireGlobalPermission('movie.create', 'movie.update', 'showtime.create'), controller.listMovies);
   router.get('/movies/:movieId', requireGlobalPermission('movie.create', 'movie.update', 'showtime.create'), controller.getMovie);
   router.post('/movies', requireGlobalPermission('movie.create'), requireWriteProof, controller.createMovie);
+  router.post('/movies/media', requireGlobalPermission('movie.create', 'movie.update'), requireWriteProof, controller.uploadMoviePoster);
   router.patch('/movies/:movieId', requireGlobalPermission('movie.update'), requireWriteProof, controller.updateMovie);
   router.post('/movies/:movieId/versions', requireGlobalPermission('movie.create'), requireWriteProof, controller.createMovieVersion);
   router.get('/movies/:movieId/versions', requireGlobalPermission('movie.create', 'movie.update', 'showtime.create'), controller.listMovieVersions);

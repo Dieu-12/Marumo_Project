@@ -36,6 +36,7 @@ export default defineConfig(() => {
       proxy: {
         '/auth': { target: process.env.MARUMO_API_TARGET || 'http://127.0.0.1:3000', changeOrigin: false },
         '/admin': { target: process.env.MARUMO_API_TARGET || 'http://127.0.0.1:3000', changeOrigin: false },
+        '/public': { target: process.env.MARUMO_API_TARGET || 'http://127.0.0.1:3000', changeOrigin: false },
       },
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},

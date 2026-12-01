@@ -349,12 +349,12 @@ WHERE NOT EXISTS (
 IF OBJECT_ID('tempdb..#showtime_plan') IS NOT NULL DROP TABLE #showtime_plan;
 
 SELECT
-    CONCAT('MRM-ST-', REPLACE(b.branch_code, 'MRM-', ''), '-', a.auditorium_code, '-D', sl.day_index, '-S', sl.slot_index) AS showtime_code,
+    CONCAT('MRM-ST-', REPLACE(b.branch_code, 'MRM-', ''), '-', a.auditorium_code, '-', CONVERT(char(8), DATEADD(DAY, sl.day_index, base.day_start), 112), '-S', sl.slot_index) AS showtime_code,
     b.branch_id,
     a.auditorium_id,
     rt.type_code AS room_type_code,
     ranked.movie_version_id,
-    DATEADD(MINUTE, sl.day_index * 1440 + sl.minute_of_day, CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2(0))) AS start_at,
+    DATEADD(MINUTE, sl.day_index * 1440 + sl.minute_of_day, base.day_start) AS start_at,
     CASE rt.type_code
         WHEN 'IMAX' THEN CAST(130000 AS DECIMAL(12,2))
         WHEN 'VIP'  THEN CAST(100000 AS DECIMAL(12,2))
@@ -365,13 +365,26 @@ FROM dbo.auditoriums a
 JOIN dbo.branches b ON b.branch_id = a.branch_id AND b.branch_code LIKE 'MRM-%'
 JOIN dbo.room_types rt ON rt.room_type_id = a.room_type_id
 CROSS JOIN (VALUES (0,1,555),(0,2,780),(0,3,1005),(0,4,1230),(1,1,555),(1,2,780),(1,3,1005),(1,4,1230),(2,1,555),(2,2,780),(2,3,1005),(2,4,1230)) AS sl(day_index, slot_index, minute_of_day)
+CROSS APPLY (SELECT CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2(0)) AS day_start) base
 JOIN (
-    SELECT mv.movie_version_id, ROW_NUMBER() OVER (ORDER BY m.movie_code) AS rn
+    SELECT mv.movie_version_id, m.duration_minutes, ROW_NUMBER() OVER (ORDER BY m.movie_code) AS rn
     FROM dbo.movie_versions mv
     JOIN dbo.movies m ON m.movie_id = mv.movie_id
     WHERE m.status = 'NOW_SHOWING' AND mv.is_active = 1
 ) AS ranked ON (a.auditorium_id * 12 + sl.day_index * 4 + sl.slot_index) % 10 + 1 = ranked.rn
-WHERE a.auditorium_code LIKE 'R%';
+WHERE a.auditorium_code LIKE 'R%'
+  AND DATEADD(MINUTE, sl.day_index * 1440 + sl.minute_of_day, base.day_start) > SYSUTCDATETIME()
+  AND NOT EXISTS (
+      SELECT 1
+      FROM dbo.showtimes existing
+      JOIN dbo.showtime_statuses existing_status ON existing_status.status_id = existing.status_id
+      WHERE existing.auditorium_id = a.auditorium_id
+        AND existing_status.status_code <> 'CANCELLED'
+        AND DATEADD(MINUTE, -existing.preparation_minutes, existing.start_at)
+              < DATEADD(MINUTE, 25 + ranked.duration_minutes, DATEADD(MINUTE, sl.day_index * 1440 + sl.minute_of_day, base.day_start))
+        AND DATEADD(MINUTE, existing.cleanup_minutes, existing.end_at)
+              > DATEADD(MINUTE, -15, DATEADD(MINUTE, sl.day_index * 1440 + sl.minute_of_day, base.day_start))
+  );
 
 DECLARE @sc VARCHAR(40), @bid BIGINT, @aid BIGINT, @mvid BIGINT, @st DATETIME2(0), @en DATETIME2(0), @price DECIMAL(12,2), @dur SMALLINT, @newSid BIGINT, @salesOpen DATETIME2(0), @salesClose DATETIME2(0);
 DECLARE plan_cursor CURSOR LOCAL FAST_FORWARD FOR

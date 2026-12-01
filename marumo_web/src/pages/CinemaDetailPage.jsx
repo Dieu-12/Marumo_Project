@@ -299,13 +299,18 @@ export default function CinemaDetailPage() {
                                 type="button"
                                 className="time-slot-btn tabular-nums"
                                 disabled={!slot.isBookable}
-                                aria-label={slot.isBookable ? `Đặt vé suất ${slot.time} tại ${branch.name}` : `${slot.time} tại ${branch.name}, ${slot.status === 'SOLD_OUT' ? 'đã hết vé' : 'chưa mở bán'}`}
+                                aria-label={slot.isBookable ? `Đặt vé suất ${slot.time} tại ${branch.name}, còn ${slot.availableSeats} ghế trống` : `${slot.time} tại ${branch.name}, ${slot.status === 'SOLD_OUT' ? 'đã hết vé' : 'chưa mở bán'}`}
                                 onClick={() => {
                                   if (!slot.isBookable || !movieRow.slug) return;
                                   navigate(`/booking/${movieRow.id}?cinema=${branch.id}&date=${activeDate.id}&showtime=${slot.id}`);
                                 }}
                               >
-                                {slot.time}{slot.isBookable ? '' : ` · ${slot.status === 'SOLD_OUT' ? 'Hết vé' : 'Chưa mở bán'}`}
+                                <span className="time-slot-time">{slot.time}</span>
+                                {slot.isBookable ? (
+                                  <span className="time-slot-seats">{slot.availableSeats} ghế trống</span>
+                                ) : (
+                                  <span className="time-slot-seats">{slot.status === 'SOLD_OUT' ? 'Hết vé' : 'Chưa mở bán'}</span>
+                                )}
                               </button>
                             ))}
                           </div>

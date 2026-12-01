@@ -302,6 +302,7 @@ function mapCustomer(row, verification) {
     id: String(row.user_id),
     name: row.full_name,
     email: row.email,
+    phone: row.phone ?? null,
     passwordHash: row.password_hash,
     status: row.status,
     emailVerifiedAt: toMs(row.email_verified_at),
@@ -541,7 +542,7 @@ export function createSqlRepository(pool) {
       request.input('at', sql.DateTime2, new Date(at));
       const result = await request.query(
         `SELECT s.session_id, CONVERT(varchar(20), s.user_id) AS user_id, s.expires_at,
-                u.full_name, u.email, u.password_hash, u.status, u.email_verified_at,
+                u.full_name, u.email, u.phone, u.password_hash, u.status, u.email_verified_at,
                 u.failed_login_count, u.locked_until, u.last_login_at
          FROM dbo.user_sessions s
          JOIN dbo.users u ON u.user_id = s.user_id

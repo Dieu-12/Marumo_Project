@@ -630,6 +630,10 @@ export function createSqlCinemaRepository(pool) {
           CONVERT(varchar(20), a.auditorium_id) AS auditoriumId, a.auditorium_name AS auditoriumName,
           f.format_code AS formatCode, f.format_name AS formatName, s.start_at AS startAt, s.end_at AS endAt,
           s.base_ticket_price AS baseTicketPrice, st.status_code AS status,
+          (SELECT COUNT(*) FROM dbo.showtime_seats available_seat
+            WHERE available_seat.showtime_id = s.showtime_id AND available_seat.seat_status = 'AVAILABLE') AS availableSeats,
+          (SELECT COUNT(*) FROM dbo.showtime_seats inventory_seat
+            WHERE inventory_seat.showtime_id = s.showtime_id) AS totalSeats,
           CONVERT(bit, 1) AS isBookable
           FROM dbo.showtimes s JOIN dbo.branches b ON b.branch_id = s.branch_id AND b.status = 'ACTIVE'
           JOIN dbo.auditoriums a ON a.auditorium_id = s.auditorium_id AND a.branch_id = s.branch_id AND a.is_active = 1
@@ -641,7 +645,8 @@ export function createSqlCinemaRepository(pool) {
             AND ${bookableShowtimeSql('@at')}
             AND (@movieId IS NULL OR m.movie_id = @movieId) ORDER BY s.showtime_id;`);
       return result.recordset.map((row) => ({ ...row, startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString(),
-        baseTicketPrice: Number(row.baseTicketPrice), isBookable: Boolean(row.isBookable) }));
+        baseTicketPrice: Number(row.baseTicketPrice), availableSeats: Number(row.availableSeats),
+        totalSeats: Number(row.totalSeats), isBookable: Boolean(row.isBookable) }));
     },
     async cinemaOptions() {
       const result = await pool.request().query(`SELECT room_type_id AS id, type_code AS code, type_name AS name

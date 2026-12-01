@@ -34,7 +34,7 @@ Cấu trúc source:
 | `POST /auth/verify-email` | Cập nhật có điều kiện trong transaction: một token chỉ dùng một lần, hết hạn đúng `expiresAt`, kích hoạt users ACTIVE. |
 | `POST /auth/resend-verification` | Chờ tối thiểu 60 giây giữa các lần gửi, coalesce gửi đồng thời, SMTP lỗi giữ token cũ đang hiệu lực. |
 | `POST /auth/login` | bcrypt so mật khẩu, 401 chung cho sai thông tin, 403 chưa xác thực/khóa/vô hiệu hóa. Trả customer, roles, permissions, branchAssignments và đặt JWT trong cookie HttpOnly. |
-| `GET /auth/session` | Trả customer công khai (id, name, email), roles, permissions và branchAssignments lọc theo trạng thái ACTIVE và cửa sổ thời gian hiệu lực. |
+| `GET /auth/session` | Trả customer công khai (id, name, email, phone), roles, permissions và branchAssignments lọc theo trạng thái ACTIVE và cửa sổ thời gian hiệu lực. Trang thanh toán dùng các trường này để tự điền thông tin người nhận vé. |
 | `POST /auth/logout` | Cần CSRF proof và origin trong allowlist, thu hồi phiên phía server, 204. |
 
 Lỗi trả `{code, message, requestId}` với code ổn định. Request ID khớp header `X-Request-Id`. Không trả hash, token hay stack trace.

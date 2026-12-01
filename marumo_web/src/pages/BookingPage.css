@@ -218,6 +218,12 @@
   opacity: 1;
 }
 
+.booking-slot-seats {
+  margin-top: 2px;
+  font-size: 0.6875rem;
+  opacity: 0.8;
+}
+
 
 .concessions-menu {
   display: grid;

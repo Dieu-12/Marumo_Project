@@ -53,6 +53,34 @@ export function formatLabelForCode(code, fallbackName) {
   return SHOWTIME_FORMAT_LABELS[code] ?? fallbackName ?? code ?? '';
 }
 
+export function youTubeVideoId(rawUrl) {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0) return '';
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return '';
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+  const host = parsed.hostname.toLowerCase().replace(/^(www|m|music)\./, '');
+  const valid = (id) => (/^[\w-]{6,}$/.test(id ?? '') ? id : '');
+  if (host === 'youtu.be') return valid(parsed.pathname.slice(1).split('/')[0]);
+  if (host !== 'youtube.com') return '';
+  if (parsed.pathname === '/watch') return valid(parsed.searchParams.get('v'));
+  const match = parsed.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]+)/);
+  return match ? valid(match[1]) : '';
+}
+
+export function youTubeThumbnailUrl(rawUrl) {
+  const id = youTubeVideoId(rawUrl);
+  return id ? `https://i.ytimg.com/vi/${id}/maxresdefault.jpg` : '';
+}
+
+function youTubeEmbedUrl(rawUrl) {
+  const id = youTubeVideoId(rawUrl);
+  return id ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0` : '';
+}
+
 export function toVietnamDateId(value) {
   const date = toDate(value);
   if (!date) return '';
@@ -127,6 +155,14 @@ export function toMovieView(dto = {}) {
     : [];
   const durationMinutes = Number(dto.durationMinutes);
   const synopsis = dto.synopsis ?? '';
+  const trailers = (Array.isArray(dto.trailers) ? dto.trailers : [])
+    .filter((trailer) => trailer && typeof trailer.url === 'string' && trailer.url.length > 0)
+    .map((trailer) => ({
+      title: typeof trailer.title === 'string' ? trailer.title : '',
+      url: trailer.url,
+      embedUrl: youTubeEmbedUrl(trailer.url),
+      thumbnail: youTubeThumbnailUrl(trailer.url),
+    }));
 
   return {
     id: dto.id ?? '',
@@ -163,7 +199,9 @@ export function toMovieView(dto = {}) {
     cast: [],
     rating: null,
     posterImage: dto.posterImage ?? null,
-    heroImage: dto.heroImage ?? null,
+    heroImage: trailers[0]?.thumbnail || dto.posterImage || null,
+    trailerUrl: trailers[0]?.url ?? dto.trailerUrl ?? '',
+    trailers,
     heroTagline: '',
     heroDescription: synopsis,
     bookingEnabled: Object.hasOwn(STATUS_BY_API, dto.status),
@@ -179,6 +217,8 @@ export function toShowtimeView(dto = {}, now = new Date()) {
   const formatCode = dto.formatCode ?? '';
   const formatName = dto.formatName ?? '';
   const price = Number(dto.baseTicketPrice);
+  const availableSeats = Number(dto.availableSeats);
+  const totalSeats = Number(dto.totalSeats);
 
   return {
     id: dto.id ?? '',
@@ -212,6 +252,8 @@ export function toShowtimeView(dto = {}, now = new Date()) {
     endDateId: toVietnamDateId(endAt),
     endTime: toVietnamTimeLabel(endAt),
     price: Number.isFinite(price) ? price : 0,
+    availableSeats: Number.isFinite(availableSeats) ? availableSeats : 0,
+    totalSeats: Number.isFinite(totalSeats) ? totalSeats : 0,
     status: dto.status ?? '',
     isBookable: dto.isBookable === true,
     bookingEnabled: dto.isBookable === true,

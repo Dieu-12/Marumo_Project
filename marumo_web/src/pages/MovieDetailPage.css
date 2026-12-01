@@ -426,11 +426,13 @@
 
 .time-slot-btn {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1px;
   min-width: 92px;
   min-height: 44px;
-  padding: 0 16px;
+  padding: 6px 16px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background-color: var(--color-white);
@@ -449,6 +451,23 @@
   background-color: var(--color-primary);
   border-color: var(--color-primary);
   color: var(--color-white);
+}
+
+.time-slot-time {
+  line-height: 1.2;
+}
+
+.time-slot-seats {
+  font-family: var(--font-sans);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.time-slot-btn:hover .time-slot-seats {
+  color: inherit;
 }
 
 .time-slot-btn:active {

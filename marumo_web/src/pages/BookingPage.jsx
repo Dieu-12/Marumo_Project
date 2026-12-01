@@ -107,9 +107,10 @@ export default function BookingPage() {
 
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromoCode, setAppliedPromoCode] = useState('');
-  const [customerName, setCustomerName] = useState(user?.name || '');
-  const [customerEmail, setCustomerEmail] = useState(user?.email || '');
-  const [customerPhone, setCustomerPhone] = useState('');
+  const [contactOverride, setContactOverride] = useState({});
+  const customerName = contactOverride.name ?? user?.name ?? '';
+  const customerEmail = contactOverride.email ?? user?.email ?? '';
+  const customerPhone = contactOverride.phone ?? user?.phone ?? '';
   const [paymentMethod, setPaymentMethod] = useState('VNPAY');
   const [paymentState, setPaymentState] = useState('idle');
   const [paymentError, setPaymentError] = useState('');
@@ -950,6 +951,7 @@ export default function BookingPage() {
                                   {slot.time}
                                 </span>
                                 <span className="booking-slot-format">{slot.auditoriumName || slot.formatLabel}</span>
+                                <span className="booking-slot-seats tabular-nums">{slot.availableSeats} ghế trống</span>
                               </button>
                             );
                           })}
@@ -1069,7 +1071,7 @@ export default function BookingPage() {
                           className="form-input"
                           placeholder="Họ tên người nhận vé"
                           value={customerName}
-                          onChange={(event) => setCustomerName(event.target.value)}
+                          onChange={(event) => setContactOverride((previous) => ({ ...previous, name: event.target.value }))}
                         />
                         {formErrors.name && (
                           <span id="guest-name-error" className="form-error" role="alert">
@@ -1091,7 +1093,7 @@ export default function BookingPage() {
                           className="form-input"
                           placeholder="ticket@example.com"
                           value={customerEmail}
-                          onChange={(event) => setCustomerEmail(event.target.value)}
+                          onChange={(event) => setContactOverride((previous) => ({ ...previous, email: event.target.value }))}
                         />
                         {formErrors.email && (
                           <span id="guest-email-error" className="form-error" role="alert">
@@ -1113,7 +1115,7 @@ export default function BookingPage() {
                           className="form-input"
                           placeholder="+84 909 123 456"
                           value={customerPhone}
-                          onChange={(event) => setCustomerPhone(event.target.value)}
+                          onChange={(event) => setContactOverride((previous) => ({ ...previous, phone: event.target.value }))}
                         />
                         {formErrors.phone && (
                           <span id="guest-phone-error" className="form-error" role="alert">

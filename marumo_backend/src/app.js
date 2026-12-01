@@ -37,11 +37,15 @@ export async function createApp(options) {
   app.disable('x-powered-by');
   app.set('trust proxy', false);
   app.use(helmet());
-  app.use('/public', express.static(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public')));
+  app.use('/public', (req, res, next) => {
+    res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  }, express.static(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public')));
   app.use((req, res, next) => {
     res.setHeader(requestIdHeader, randomUUID());
     next();
   });
+  app.use('/admin/movies/media', express.json({ limit: '8mb' }));
   app.use(express.json({ limit: '16kb' }));
   app.use('/auth', createAuthRouter(repository, authOptions));
   app.use('/admin/bookings', createAdminBookingRouter(repository, authOptions));

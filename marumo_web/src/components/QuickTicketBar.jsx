@@ -1,13 +1,13 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronDown, Ticket } from 'lucide-react';
-import { buildVietnamDateStrip } from '../utils/catalogModel.js';
+import { buildDateStrip, toVietnamDateId } from '../utils/catalogModel.js';
 import { useApp } from '../context/AppContext.jsx';
 import { catalogStore } from '../utils/catalogStore.js';
 import { cinemaStore } from '../utils/cinemaStore.js';
 import './QuickTicketBar.css';
 
-const DATES = buildVietnamDateStrip();
+const SCHEDULE_DAYS = 12;
 
 export default function QuickTicketBar() {
   const navigate = useNavigate();
@@ -36,13 +36,19 @@ export default function QuickTicketBar() {
   const branch = branches.find((item) => item.id === cinemaChoice) ??
     branches.find((item) => item.id === preferredCinemaId) ??
     branches[0] ?? null;
-  const date = DATES.find((item) => item.id === dateChoice) ?? DATES[0] ?? null;
-  const schedule = branch && date
-    ? cinemaState.schedules[`${branch.code}\u0000${date.id}`]
+  const todayId = toVietnamDateId(new Date());
+  const schedule = branch
+    ? cinemaState.schedules[`${branch.code}\u0000${todayId}\u0000${SCHEDULE_DAYS}`]
     : null;
-  const showtimes = useMemo(
+  const bookableMovieShowtimes = useMemo(
     () => (schedule?.showtimes ?? []).filter((showtime) => showtime.movieId === movie?.id && showtime.isBookable),
     [schedule, movie?.id]
+  );
+  const dateOptions = useMemo(() => buildDateStrip(bookableMovieShowtimes), [bookableMovieShowtimes]);
+  const date = dateOptions.find((item) => item.id === dateChoice) ?? dateOptions[0] ?? null;
+  const showtimes = useMemo(
+    () => (date ? bookableMovieShowtimes.filter((showtime) => showtime.dateId === date.id) : []),
+    [bookableMovieShowtimes, date?.id]
   );
   const activeShowtime = showtimes.find((showtime) => showtime.id === showtimeChoice) ?? showtimes[0] ?? null;
 
@@ -54,9 +60,9 @@ export default function QuickTicketBar() {
   }, []);
 
   const bindSchedule = useCallback((node) => {
-    if (node && branch && date) cinemaStore.ensureShowtimes(branch.code, date.id);
+    if (node && branch) cinemaStore.ensureShowtimes(branch.code, todayId, SCHEDULE_DAYS);
     return undefined;
-  }, [branch?.code, date?.id]);
+  }, [branch?.code, todayId]);
 
   const handleMovieChange = (value) => {
     setMovieChoice(value);
@@ -171,13 +177,17 @@ export default function QuickTicketBar() {
               className="quick-ticket-select"
               value={date?.id ?? ''}
               onChange={(event) => handleDateChange(event.target.value)}
-              disabled={!date}
+              disabled={scheduleLoading || dateOptions.length === 0}
             >
-              {DATES.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.fullLabel}
-                </option>
-              ))}
+              {dateOptions.length === 0 ? (
+                <option value="">{scheduleLoading ? 'Đang tải lịch chiếu…' : 'Chưa có ngày mở bán'}</option>
+              ) : (
+                dateOptions.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.fullLabel}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -196,12 +206,16 @@ export default function QuickTicketBar() {
             >
               {showtimes.length === 0 ? (
                 <option value="">
-                  {scheduleLoading ? 'Đang tải suất chiếu…' : 'Chưa có suất mở bán'}
+                  {scheduleLoading
+                    ? 'Đang tải suất chiếu…'
+                    : dateOptions.length === 0
+                      ? 'Phim chưa có suất tại rạp này'
+                      : 'Ngày này không còn suất'}
                 </option>
               ) : (
                 showtimes.map((showtime) => (
                   <option key={showtime.id} value={showtime.id}>
-                    {showtime.time} — {showtime.formatLabel || showtime.format}
+                    {showtime.time} — {showtime.formatLabel || showtime.format} · còn {showtime.availableSeats} ghế
                   </option>
                 ))
               )}
@@ -217,7 +231,7 @@ export default function QuickTicketBar() {
           {scheduleError ? (
             <div className="quick-ticket-field" role="alert">
               <span>{schedule.error || 'Không thể tải lịch chiếu.'}</span>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => cinemaStore.reloadShowtimes(branch.code, date.id)}>Thử lại</button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => cinemaStore.reloadShowtimes(branch.code, todayId, SCHEDULE_DAYS)}>Thử lại</button>
             </div>
           ) : null}
 

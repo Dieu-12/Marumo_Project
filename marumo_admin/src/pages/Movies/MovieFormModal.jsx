@@ -4,7 +4,7 @@ import { useLocale } from '../../i18n/useLocale.js';
 import { adminApi, apiErrorMessage } from '../../utils/adminApi.js';
 import { Button } from '../../components/common/Button.jsx';
 import { Modal } from '../../components/common/Modal.jsx';
-import { MOVIE_STATUSES, buildMoviePayload, toMovieFormValues } from './movieHelpers.js';
+import { EMPTY_TRAILER, MOVIE_STATUSES, buildMoviePayload, toMovieFormValues } from './movieHelpers.js';
 
 export function MovieFormModal({ isOpen, editingMovie, onClose, onSaved }) {
   const { saveMovie, refreshMovies, expireSession, pushToast } = useAdminStore();
@@ -12,8 +12,44 @@ export function MovieFormModal({ isOpen, editingMovie, onClose, onSaved }) {
   const [values, setValues] = useState(() => toMovieFormValues(editingMovie));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [uploadingPoster, setUploadingPoster] = useState(false);
   const [pendingMovie, setPendingMovie] = useState(null);
   const [retryMovieCode, setRetryMovieCode] = useState('');
+
+  const updateTrailer = (index, patch) => {
+    setValues((previous) => ({
+      ...previous,
+      trailers: previous.trailers.map((trailer, position) => position === index ? { ...trailer, ...patch } : trailer),
+    }));
+  };
+
+  const addTrailer = () => {
+    setValues((previous) => ({ ...previous, trailers: [...previous.trailers, { ...EMPTY_TRAILER }] }));
+  };
+
+  const removeTrailer = (index) => {
+    setValues((previous) => ({
+      ...previous,
+      trailers: previous.trailers.filter((_, position) => position !== index),
+    }));
+  };
+
+  async function handlePosterUpload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || uploadingPoster) return;
+    setUploadingPoster(true);
+    setError('');
+    try {
+      const url = await adminApi.movies.uploadPoster(file);
+      setValues((previous) => ({ ...previous, posterUrl: url }));
+    } catch (failure) {
+      setError(apiErrorMessage(failure));
+      expireSession(failure);
+    } finally {
+      setUploadingPoster(false);
+    }
+  }
 
   async function checkMovie() {
     if (saving || !pendingMovie) return;
@@ -204,6 +240,69 @@ export function MovieFormModal({ isOpen, editingMovie, onClose, onSaved }) {
               maxLength={8000}
               onChange={(event) => setValues({ ...values, synopsis: event.target.value })}
             />
+          </div>
+          <div className="form-field form-field--full">
+            <label className="form-label" htmlFor="mov-poster">{t('movies.posterUrl')}</label>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <input
+                id="mov-poster"
+                className="form-input"
+                value={values.posterUrl}
+                maxLength={1000}
+                placeholder="https://..."
+                style={{ flex: 1 }}
+                onChange={(event) => setValues({ ...values, posterUrl: event.target.value })}
+              />
+              <label className="btn btn-secondary" style={{ cursor: uploadingPoster ? 'wait' : 'pointer', whiteSpace: 'nowrap' }}>
+                <span>{uploadingPoster ? t('movies.uploadingPoster') : t('movies.uploadPoster')}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  style={{ display: 'none' }}
+                  disabled={uploadingPoster}
+                  onChange={handlePosterUpload}
+                />
+              </label>
+            </div>
+          </div>
+          <div className="form-field form-field--full">
+            <span className="form-label">{t('movies.trailers')}</span>
+            {values.trailers.map((trailer, index) => (
+              <div key={index} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+                <input
+                  className="form-input"
+                  placeholder={t('movies.trailerTitle')}
+                  maxLength={200}
+                  value={trailer.title}
+                  style={{ flex: '0 0 32%' }}
+                  onChange={(event) => updateTrailer(index, { title: event.target.value })}
+                />
+                <input
+                  className="form-input"
+                  placeholder="https://youtu.be/..."
+                  maxLength={1000}
+                  value={trailer.url}
+                  style={{ flex: 1 }}
+                  onChange={(event) => updateTrailer(index, { url: event.target.value })}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => removeTrailer(index)}
+                  disabled={values.trailers.length === 1}
+                >
+                  {t('movies.removeTrailer')}
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={addTrailer}
+              disabled={values.trailers.length >= 10}
+            >
+              {t('movies.addTrailer')}
+            </Button>
           </div>
           <div className="form-field">
             <label className="form-label">

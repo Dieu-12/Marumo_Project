@@ -430,6 +430,16 @@ export const adminApi = {
     update: (movieId, movie) => request(`/admin/movies/${movieId}`, { method: 'PATCH', body: JSON.stringify(movie) }),
     versions: (movieId, options) => request(`/admin/movies/${encodeURIComponent(movieId)}/versions`, options),
     createVersion: (movieId, version) => request(`/admin/movies/${encodeURIComponent(movieId)}/versions`, { method: 'POST', body: JSON.stringify(version) }),
+    uploadPoster: async (file) => {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const payload = await request('/admin/movies/media', { method: 'POST', body: JSON.stringify({ dataUrl }) });
+      return payload.url;
+    },
   },
   showtimes: {
     list: (params = {}) => request(`/admin/showtimes${queryString(params)}`),

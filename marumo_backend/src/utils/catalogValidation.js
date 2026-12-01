@@ -9,7 +9,8 @@ const NULLABLE_TEXT_FIELDS = {
   directorDisplay: 250,
   originalLanguageCode: 10,
 };
-const MOVIE_FIELDS = [...REQUIRED_FIELDS, ...Object.keys(NULLABLE_TEXT_FIELDS), 'releaseDate', 'endDate', 'productionYear', 'status', 'isFeatured'];
+const MOVIE_FIELDS = [...REQUIRED_FIELDS, ...Object.keys(NULLABLE_TEXT_FIELDS), 'releaseDate', 'endDate', 'productionYear', 'status', 'isFeatured', 'posterUrl', 'trailers'];
+const MAX_TRAILERS = 10;
 
 function invalid(message) {
   return new HttpError(400, 'INVALID_INPUT', message);
@@ -46,6 +47,32 @@ export function validateMovieWindow({ releaseDate, endDate }) {
 function status(value) {
   if (!MOVIE_STATUSES.includes(value)) throw invalid('Movie status is invalid.');
   return value;
+}
+
+function mediaUrl(value, key) {
+  if (value === null) return null;
+  if (typeof value !== 'string') throw invalid(`${key} must be text.`);
+  const parsed = value.trim();
+  if (parsed.length === 0 || parsed.length > 1000) throw invalid(`${key} must contain 1 to 1000 characters.`);
+  if (!/^https?:\/\//i.test(parsed) && !parsed.startsWith('/')) {
+    throw invalid(`${key} must be an http(s) URL or an absolute path.`);
+  }
+  return parsed;
+}
+
+function trailerList(value) {
+  if (value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_TRAILERS) {
+    throw invalid(`trailers must be an array with at most ${MAX_TRAILERS} items.`);
+  }
+  return value.map((item, index) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) throw invalid(`trailers[${index}] must be an object.`);
+    objectFields(item, ['title', 'url']);
+    const url = mediaUrl(item.url, `trailers[${index}].url`);
+    if (url === null) throw invalid(`trailers[${index}].url is required.`);
+    const title = item.title === undefined || item.title === null ? null : text(item.title, `trailers[${index}].title`, 200);
+    return { title, url };
+  });
 }
 
 export function parseMovieId(value) {
@@ -115,6 +142,10 @@ export function parseMovieInput(body, { partial = false } = {}) {
     if (typeof body.isFeatured !== 'boolean') throw invalid('isFeatured must be a boolean.');
     movie.isFeatured = body.isFeatured;
   } else if (!partial) movie.isFeatured = false;
+  if ('posterUrl' in body) movie.posterUrl = mediaUrl(body.posterUrl, 'posterUrl');
+  else if (!partial) movie.posterUrl = null;
+  if ('trailers' in body) movie.trailers = trailerList(body.trailers);
+  else if (!partial) movie.trailers = [];
   validateMovieWindow(movie);
   return movie;
 }

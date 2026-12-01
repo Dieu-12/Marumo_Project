@@ -436,9 +436,10 @@ export default function MovieDetailPage() {
                                   key={slot.id}
                                   to={`/booking/${movie.slug}?cinema=${row.cinemaId}&date=${slot.dateId}&showtime=${slot.id}`}
                                   className="time-slot-btn tabular-nums"
-                                  aria-label={`Đặt vé suất ${slot.time} tại ${row.cinemaName}, ${format.label}`}
+                                  aria-label={`Đặt vé suất ${slot.time} tại ${row.cinemaName}, ${format.label}, còn ${slot.availableSeats} ghế trống`}
                                 >
-                                  {slot.time}
+                                  <span className="time-slot-time">{slot.time}</span>
+                                  <span className="time-slot-seats">{slot.availableSeats} ghế trống</span>
                                 </Link>
                               ))}
                             </div>

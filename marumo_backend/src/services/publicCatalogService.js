@@ -11,13 +11,13 @@ export function createPublicCatalogService(repository, { now = Date.now } = {}) 
   return {
     requireMovie,
     async listMovies(query) {
-      return repository.listPublicMovies({ ...query, limit: query.limit + 1 });
+      return repository.listPublicMovies({ ...query, limit: query.limit + 1 }, now());
     },
     async listPromotions(query) {
       return repository.listPublicPromotions({ ...query, limit: query.limit + 1 });
     },
     async findMovieBySlug(slug) {
-      return repository.findPublicMovieBySlug(slug);
+      return repository.findPublicMovieBySlug(slug, now());
     },
     async listShowtimes({ movieId, from, to }) {
       const at = now();

@@ -58,12 +58,105 @@ function movieProjection(prefix = '') {
   ].join(', ');
 }
 
+function trailerListJson(movieRef) {
+  return `(SELECT TOP (10) trailer_row.media_url AS url, trailer_row.title AS title
+    FROM dbo.movie_media trailer_row
+    WHERE trailer_row.movie_id = ${movieRef} AND trailer_row.media_type = 'TRAILER'
+    ORDER BY CASE WHEN trailer_row.is_primary = 1 THEN 0 ELSE 1 END, trailer_row.display_order, trailer_row.media_id
+    FOR JSON PATH)`;
+}
+
+const MOVIE_MEDIA_APPLIES = `
+  OUTER APPLY (
+    SELECT TOP (1) media_row.media_url AS url FROM dbo.movie_media media_row
+    WHERE media_row.movie_id = dbo.movies.movie_id
+      AND media_row.media_type = 'POSTER' AND media_row.is_primary = 1
+    ORDER BY media_row.media_id DESC) posterMedia
+  OUTER APPLY (
+    SELECT TOP (1) media_row.media_url AS url FROM dbo.movie_media media_row
+    WHERE media_row.movie_id = dbo.movies.movie_id
+      AND media_row.media_type = 'TRAILER' AND media_row.is_primary = 1
+    ORDER BY media_row.media_id DESC) trailerMedia`;
+
+function movieReadProjection() {
+  return `${movieProjection()}, posterMedia.url AS posterUrl, trailerMedia.url AS trailerUrl, ${trailerListJson('dbo.movies.movie_id')} AS trailers`;
+}
+
+function splitMovieMedia(movie) {
+  const columns = { ...movie };
+  const media = {};
+  let trailers;
+  if ('posterUrl' in columns) {
+    media.posterUrl = columns.posterUrl;
+    delete columns.posterUrl;
+  }
+  if ('trailers' in columns) {
+    trailers = columns.trailers;
+    delete columns.trailers;
+  }
+  return { columns, media, trailers };
+}
+
+async function writeMovieMedia(tx, movieId, media) {
+  for (const [key, value] of Object.entries(media)) {
+    const mediaType = key === 'posterUrl' ? 'POSTER' : null;
+    if (!mediaType) continue;
+    if (value === null) {
+      await tx.request().input('movieId', sql.BigInt, movieId).input('mediaType', sql.VarChar(30), mediaType)
+        .query(`DELETE FROM dbo.movie_media WHERE movie_id = @movieId AND media_type = @mediaType AND is_primary = 1;`);
+      continue;
+    }
+    const updated = await tx.request().input('movieId', sql.BigInt, movieId).input('mediaType', sql.VarChar(30), mediaType)
+      .input('url', sql.NVarChar(1000), value)
+      .query(`UPDATE dbo.movie_media SET media_url = @url
+        WHERE movie_id = @movieId AND media_type = @mediaType AND is_primary = 1;`);
+    if (updated.rowsAffected[0] === 0) {
+      await tx.request().input('movieId', sql.BigInt, movieId).input('mediaType', sql.VarChar(30), mediaType)
+        .input('url', sql.NVarChar(1000), value)
+        .query(`INSERT INTO dbo.movie_media (movie_id, media_type, media_url, is_primary, display_order)
+          VALUES (@movieId, @mediaType, @url, 1, 0);`);
+    }
+  }
+}
+
+async function writeMovieTrailers(tx, movieId, trailers) {
+  await tx.request().input('movieId', sql.BigInt, movieId)
+    .query(`DELETE FROM dbo.movie_media WHERE movie_id = @movieId AND media_type = 'TRAILER';`);
+  for (const [index, trailer] of trailers.entries()) {
+    await tx.request().input('movieId', sql.BigInt, movieId)
+      .input('url', sql.NVarChar(1000), trailer.url)
+      .input('title', sql.NVarChar(200), trailer.title)
+      .input('isPrimary', sql.Bit, index === 0)
+      .input('displayOrder', sql.Int, index)
+      .query(`INSERT INTO dbo.movie_media (movie_id, media_type, media_url, title, is_primary, display_order)
+        VALUES (@movieId, 'TRAILER', @url, @title, @isPrimary, @displayOrder);`);
+  }
+}
+
+function parseJsonList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string' || value.length === 0) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function readMovieRow(executor, movieId) {
+  const result = await executor.request().input('id', sql.BigInt, movieId)
+    .query(`SELECT ${movieReadProjection()} FROM dbo.movies ${MOVIE_MEDIA_APPLIES} WHERE movie_id = @id;`);
+  return mapMovie(result.recordset[0]);
+}
+
 function mapMovie(row) {
   if (!row) return null;
   return {
     ...row,
     releaseDate: row.releaseDate?.toISOString().slice(0, 10) ?? null,
     endDate: row.endDate?.toISOString().slice(0, 10) ?? null,
+    trailers: parseJsonList(row.trailers),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -210,6 +303,9 @@ function publicMovie(row) {
     status: row.status,
     isFeatured: row.isFeatured,
     ratingCode: null,
+    posterImage: row.posterUrl ?? null,
+    trailerUrl: row.trailers?.[0]?.url ?? row.trailerUrl ?? null,
+    trailers: row.trailers ?? [],
     genres: [],
     formats: [],
   };
@@ -262,6 +358,9 @@ function mapPublicMovie(row) {
     status: row.status,
     isFeatured: Boolean(row.isFeatured),
     ratingCode: row.ratingCode ?? null,
+    posterImage: row.posterImage ?? null,
+    trailerUrl: row.trailerUrl ?? null,
+    trailers: parseJsonList(row.trailers),
     genres: publicMovieJson(row.genres),
     formats: publicMovieJson(row.formats),
   };
@@ -289,6 +388,10 @@ const PUBLIC_SHOWTIME_SELECT = `SELECT
     s.base_ticket_price AS baseTicketPrice,
     s.screening_type_code AS screeningTypeCode,
     st.status_code AS status,
+    (SELECT COUNT(*) FROM dbo.showtime_seats available_seat
+      WHERE available_seat.showtime_id = s.showtime_id AND available_seat.seat_status = 'AVAILABLE') AS availableSeats,
+    (SELECT COUNT(*) FROM dbo.showtime_seats inventory_seat
+      WHERE inventory_seat.showtime_id = s.showtime_id) AS totalSeats,
     CONVERT(bit, 1) AS isBookable
   FROM dbo.showtimes s
   JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
@@ -325,6 +428,8 @@ function mapPublicShowtimeRow(row) {
     baseTicketPrice: Number(row.baseTicketPrice),
     screeningTypeCode: row.screeningTypeCode,
     status: row.status,
+    availableSeats: Number(row.availableSeats),
+    totalSeats: Number(row.totalSeats),
     isBookable: Boolean(row.isBookable),
   };
 }
@@ -355,6 +460,16 @@ export function createMemoryMovieRepository() {
   return { ...row };
   }
 
+  function hasPublicBookableShowtime(movieId, at) {
+    return showtimes.some((row) =>
+      versions.get(row.movieVersionId)?.movieId === movieId
+      && ['SCHEDULED', 'OPEN_FOR_BOOKING'].includes(row.status)
+      && Date.parse(memoryStamp(row.startAt)) > at
+      && (!row.salesOpenAt || Date.parse(memoryStamp(row.salesOpenAt)) <= at)
+      && (!row.salesCloseAt || Date.parse(memoryStamp(row.salesCloseAt)) > at)
+    );
+  }
+
   return {
     async createMovie(movie, at) {
       unique(movie);
@@ -373,15 +488,17 @@ export function createMemoryMovieRepository() {
         .slice(0, limit)
         .map((row) => ({ ...row }));
     },
-    async listPublicMovies({ after, limit, status }) {
+    async listPublicMovies({ after, limit, status }, at = Date.now()) {
       return [...movies.values()]
-        .filter((row) => BigInt(row.id) > BigInt(after) && PUBLIC_MOVIE_STATUSES.includes(row.status) && (status === null || row.status === status))
+        .filter((row) => BigInt(row.id) > BigInt(after) && PUBLIC_MOVIE_STATUSES.includes(row.status) && (status === null || row.status === status)
+          && (row.status === 'COMING_SOON' || hasPublicBookableShowtime(row.id, at)))
         .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
         .slice(0, limit)
         .map(publicMovie);
     },
-    async findPublicMovieBySlug(slug) {
-      const row = [...movies.values()].find((candidate) => candidate.slug === slug && PUBLIC_MOVIE_STATUSES.includes(candidate.status));
+    async findPublicMovieBySlug(slug, at = Date.now()) {
+      const row = [...movies.values()].find((candidate) => candidate.slug === slug && PUBLIC_MOVIE_STATUSES.includes(candidate.status)
+        && (candidate.status === 'COMING_SOON' || hasPublicBookableShowtime(candidate.id, at)));
       return row ? publicMovie(row) : null;
     },
     async findBookableShowtime(showtimeId, at) {
@@ -503,6 +620,9 @@ export function createSqlMovieRepository(pool) {
       WHERE mv.movie_id = m.movie_id AND mv.is_active = 1
       ORDER BY f.format_code
       FOR JSON PATH) AS formats`,
+    'posterUrlMedia.url AS posterImage',
+    'trailerUrlMedia.url AS trailerUrl',
+    `${trailerListJson('m.movie_id')} AS trailers`,
   ].join(', ');
   const publicMovieRating = `OUTER APPLY (
     SELECT TOP (1) r.rating_code
@@ -510,7 +630,26 @@ export function createSqlMovieRepository(pool) {
     WHERE r.movie_id = m.movie_id
     ORDER BY CASE WHEN r.country_code = 'VN' THEN 0 ELSE 1 END, r.movie_content_rating_id
   ) rating`;
+  const publicMovieMedia = `
+    OUTER APPLY (
+      SELECT TOP (1) media_row.media_url AS url FROM dbo.movie_media media_row
+      WHERE media_row.movie_id = m.movie_id
+        AND media_row.media_type = 'POSTER' AND media_row.is_primary = 1
+      ORDER BY media_row.media_id DESC) posterUrlMedia
+    OUTER APPLY (
+      SELECT TOP (1) media_row.media_url AS url FROM dbo.movie_media media_row
+      WHERE media_row.movie_id = m.movie_id
+        AND media_row.media_type = 'TRAILER' AND media_row.is_primary = 1
+      ORDER BY media_row.media_id DESC) trailerUrlMedia`;
   const publicStatusFilter = `m.status IN (${sqlList(PUBLIC_MOVIE_STATUSES)})`;
+  const publicBookableFilter = (at) => `(m.status = 'COMING_SOON' OR EXISTS (
+    SELECT 1
+    FROM dbo.showtimes s
+    JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
+    JOIN dbo.movie_versions mv ON mv.movie_version_id = s.movie_version_id
+      AND mv.movie_id = m.movie_id AND mv.is_active = 1
+    WHERE ${bookableShowtimeSql(at)}
+  ))`;
 
   const SHOWTIME_ENRICHED_SELECT = `${showtimeProjection('s.')},
     CONVERT(varchar(20), mv.movie_id) AS movieId, m.title AS movieTitle,
@@ -567,56 +706,70 @@ export function createSqlMovieRepository(pool) {
       return result.recordset.map(mapMovieVersion);
     },
     async createMovie(movie, _at) {
-      const request = pool.request();
-      bindMovie(request, movie);
-      const keys = Object.keys(movie);
+      const { columns, media, trailers } = splitMovieMedia(movie);
+      const keys = Object.keys(columns);
+      const tx = new sql.Transaction(pool);
       try {
-        const result = await request.query(
+        await tx.begin();
+        const insertRequest = tx.request();
+        bindMovie(insertRequest, columns);
+        const inserted = await insertRequest.query(
           `INSERT INTO dbo.movies (${keys.map((key) => MOVIE_COLUMNS[key][0]).join(', ')})
-           OUTPUT ${movieProjection('inserted.')}
+           OUTPUT CONVERT(varchar(20), inserted.movie_id) AS id
            VALUES (${keys.map((key) => `@${key}`).join(', ')});`,
         );
-        return mapMovie(result.recordset[0]);
+        const movieId = inserted.recordset[0].id;
+        await writeMovieMedia(tx, movieId, media);
+        if (trailers !== undefined) await writeMovieTrailers(tx, movieId, trailers);
+        const row = await readMovieRow(tx, movieId);
+        await tx.commit();
+        return row;
       } catch (error) {
+        await tx.rollback().catch(() => {});
         throw movieWriteError(error);
       }
     },
     async findMovie(id) {
-      const result = await pool.request().input('id', sql.BigInt, id).query(
-        `SELECT ${movieProjection()} FROM dbo.movies WHERE movie_id = @id;`,
-      );
-      return mapMovie(result.recordset[0]);
+      return readMovieRow(pool, id);
     },
     async listMovies({ after, limit, status }) {
       const result = await pool.request()
         .input('after', sql.BigInt, after)
         .input('limit', sql.Int, limit)
         .input('status', sql.VarChar(20), status)
-        .query(`SELECT TOP (@limit) ${movieProjection()} FROM dbo.movies
+        .query(`SELECT TOP (@limit) ${movieReadProjection()} FROM dbo.movies ${MOVIE_MEDIA_APPLIES}
           WHERE movie_id > @after AND (@status IS NULL OR status = @status)
           ORDER BY movie_id;`);
       return result.recordset.map(mapMovie);
     },
-    async listPublicMovies({ after, limit, status }) {
+    async listPublicMovies({ after, limit, status }, at = Date.now()) {
       const result = await pool.request()
         .input('after', sql.BigInt, after)
         .input('limit', sql.Int, limit)
         .input('status', sql.VarChar(20), status)
+        .input('at', sql.DateTime2, new Date(at))
         .query(`SELECT TOP (@limit) ${publicMovieProjection}
           FROM dbo.movies m
           ${publicMovieRating}
+          ${publicMovieMedia}
           WHERE m.movie_id > @after AND ${publicStatusFilter}
             AND (@status IS NULL OR m.status = @status)
+            AND ${publicBookableFilter('@at')}
           ORDER BY m.movie_id;`);
       return result.recordset.map(mapPublicMovie);
     },
-    async findPublicMovieBySlug(slug) {
-      const result = await pool.request().input('slug', sql.VarChar(280), slug).query(
-        `SELECT ${publicMovieProjection}
-         FROM dbo.movies m
-         ${publicMovieRating}
-         WHERE m.slug = @slug AND ${publicStatusFilter};`,
-      );
+    async findPublicMovieBySlug(slug, at = Date.now()) {
+      const result = await pool.request()
+        .input('slug', sql.VarChar(280), slug)
+        .input('at', sql.DateTime2, new Date(at))
+        .query(
+          `SELECT ${publicMovieProjection}
+           FROM dbo.movies m
+           ${publicMovieRating}
+           ${publicMovieMedia}
+           WHERE m.slug = @slug AND ${publicStatusFilter}
+             AND ${publicBookableFilter('@at')};`,
+        );
       return mapPublicMovie(result.recordset[0]);
     },
     async listPublicShowtimes({ movieId, from, to }, at = Date.now()) {
@@ -702,16 +855,29 @@ export function createSqlMovieRepository(pool) {
       };
     },
     async updateMovie(id, patch, _at) {
-      const request = pool.request().input('id', sql.BigInt, id);
-      bindMovie(request, patch);
-      const assignments = Object.keys(patch).map((key) => `${MOVIE_COLUMNS[key][0]} = @${key}`);
+      const { columns, media, trailers } = splitMovieMedia(patch);
+      const keys = Object.keys(columns);
+      const assignments = keys.map((key) => `${MOVIE_COLUMNS[key][0]} = @${key}`);
+      const tx = new sql.Transaction(pool);
       try {
-        const result = await request.query(
-          `UPDATE dbo.movies SET ${assignments.join(', ')}, updated_at = SYSUTCDATETIME()
-           OUTPUT ${movieProjection('inserted.')} WHERE movie_id = @id;`,
+        await tx.begin();
+        const request = tx.request().input('id', sql.BigInt, id);
+        bindMovie(request, columns);
+        const updated = await request.query(
+          `UPDATE dbo.movies SET ${[...assignments, 'updated_at = SYSUTCDATETIME()'].join(', ')}
+           OUTPUT CONVERT(varchar(20), inserted.movie_id) AS id WHERE movie_id = @id;`,
         );
-        return mapMovie(result.recordset[0]);
+        if (!updated.recordset[0]) {
+          await tx.rollback();
+          return null;
+        }
+        await writeMovieMedia(tx, id, media);
+        if (trailers !== undefined) await writeMovieTrailers(tx, id, trailers);
+        const row = await readMovieRow(tx, id);
+        await tx.commit();
+        return row;
       } catch (error) {
+        await tx.rollback().catch(() => {});
         throw movieWriteError(error);
       }
     },

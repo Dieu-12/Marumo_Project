@@ -22,7 +22,7 @@ const DEFAULTS = {
 };
 
 function publicCustomer(customer) {
-  return { id: customer.id, name: customer.name, email: customer.email };
+  return { id: customer.id, name: customer.name, email: customer.email, phone: customer.phone ?? null };
 }
 
 export function createAuthService(repository, options) {
