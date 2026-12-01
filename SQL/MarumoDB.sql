@@ -337,26 +337,35 @@ GO
 
 
 CREATE TABLE dbo.seats (
-    seat_id       BIGINT IDENTITY(1,1) NOT NULL,
-    auditorium_id BIGINT               NOT NULL,
-    seat_type_id  INT                  NOT NULL,
-    seat_code     VARCHAR(20)          NOT NULL,
-    row_label     NVARCHAR(10)         NOT NULL,
-    seat_number   INT                  NOT NULL,
-    seat_status   VARCHAR(20)          NOT NULL CONSTRAINT DF_seats_seat_status DEFAULT 'ACTIVE',
-    created_at    DATETIME2(0)         NOT NULL CONSTRAINT DF_seats_created_at DEFAULT SYSUTCDATETIME(),
-    updated_at    DATETIME2(0)         NOT NULL CONSTRAINT DF_seats_updated_at DEFAULT SYSUTCDATETIME(),
+    seat_id          BIGINT IDENTITY(1,1) NOT NULL,
+    auditorium_id    BIGINT               NOT NULL,
+    seat_type_id     INT                  NOT NULL,
+    seat_code        VARCHAR(20)          NOT NULL,
+    row_label        NVARCHAR(10)         NOT NULL,
+    seat_number      INT                  NOT NULL,
+    seat_status      VARCHAR(20)          NOT NULL CONSTRAINT DF_seats_seat_status DEFAULT 'ACTIVE',
+    created_at       DATETIME2(0)         NOT NULL CONSTRAINT DF_seats_created_at DEFAULT SYSUTCDATETIME(),
+    updated_at       DATETIME2(0)         NOT NULL CONSTRAINT DF_seats_updated_at DEFAULT SYSUTCDATETIME(),
+    pair_group_id    VARCHAR(40)          NULL,
+    required_seat_id BIGINT               NULL,
     CONSTRAINT PK_seats PRIMARY KEY (seat_id),
     CONSTRAINT UQ_seats_auditorium_code UNIQUE (auditorium_id, seat_code),
     CONSTRAINT UQ_seats_auditorium_row_number UNIQUE (auditorium_id, row_label, seat_number),
     CONSTRAINT UQ_seats_id_auditorium UNIQUE (seat_id, auditorium_id),
     CONSTRAINT CK_seats_seat_number CHECK (seat_number > 0),
     CONSTRAINT CK_seats_seat_status CHECK (seat_status IN ('ACTIVE','DISABLED','REMOVED')),
+    CONSTRAINT CK_seats_pair_group CHECK (pair_group_id IS NULL OR LEN(LTRIM(RTRIM(pair_group_id))) > 0),
+    CONSTRAINT CK_seats_required_seat CHECK (required_seat_id IS NULL OR required_seat_id <> seat_id),
     CONSTRAINT FK_seats_auditoriums FOREIGN KEY (auditorium_id) REFERENCES dbo.auditoriums (auditorium_id),
-    CONSTRAINT FK_seats_seat_types FOREIGN KEY (seat_type_id) REFERENCES dbo.seat_types (seat_type_id)
+    CONSTRAINT FK_seats_seat_types FOREIGN KEY (seat_type_id) REFERENCES dbo.seat_types (seat_type_id),
+    CONSTRAINT FK_seats_required_seat FOREIGN KEY (required_seat_id) REFERENCES dbo.seats (seat_id)
 );
 GO
 CREATE INDEX IX_seats_seat_type_id ON dbo.seats (seat_type_id);
+GO
+CREATE INDEX IX_seats_pair_group ON dbo.seats (auditorium_id, pair_group_id) WHERE pair_group_id IS NOT NULL;
+GO
+CREATE INDEX IX_seats_required_seat ON dbo.seats (required_seat_id) WHERE required_seat_id IS NOT NULL;
 GO
 
 
@@ -887,6 +896,7 @@ CREATE TABLE dbo.showtimes (
     approved_at         DATETIME2(0)         NULL,
     created_at          DATETIME2(0)         NOT NULL CONSTRAINT DF_showtimes_created_at DEFAULT SYSUTCDATETIME(),
     updated_at          DATETIME2(0)         NOT NULL CONSTRAINT DF_showtimes_updated_at DEFAULT SYSUTCDATETIME(),
+    screening_type_code VARCHAR(30)          NOT NULL CONSTRAINT DF_showtimes_screening_type DEFAULT 'REGULAR',
     CONSTRAINT PK_showtimes PRIMARY KEY (showtime_id),
     CONSTRAINT UQ_showtimes_showtime_code UNIQUE (showtime_code),
     CONSTRAINT UQ_showtimes_id_branch UNIQUE (showtime_id, branch_id),
@@ -897,6 +907,7 @@ CREATE TABLE dbo.showtimes (
     CONSTRAINT CK_showtimes_base_ticket_price CHECK (base_ticket_price >= 0),
     CONSTRAINT CK_showtimes_sales_window CHECK (sales_close_at IS NULL OR sales_open_at IS NULL OR sales_close_at > sales_open_at),
     CONSTRAINT CK_showtimes_approval CHECK (approved_at IS NULL OR approved_by_user_id IS NOT NULL),
+    CONSTRAINT CK_showtimes_screening_type CHECK (screening_type_code IN ('REGULAR', 'EARLY_RELEASE', 'SNEAK_SHOW', 'SPECIAL_EVENT')),
     CONSTRAINT FK_showtimes_branches FOREIGN KEY (branch_id) REFERENCES dbo.branches (branch_id),
     CONSTRAINT FK_showtimes_auditoriums FOREIGN KEY (auditorium_id, branch_id) REFERENCES dbo.auditoriums (auditorium_id, branch_id),
     CONSTRAINT FK_showtimes_movie_versions FOREIGN KEY (movie_version_id) REFERENCES dbo.movie_versions (movie_version_id),
@@ -912,6 +923,8 @@ GO
 CREATE INDEX IX_showtimes_movie_version_start ON dbo.showtimes (movie_version_id, start_at);
 GO
 CREATE INDEX IX_showtimes_status_start ON dbo.showtimes (status_id, start_at);
+GO
+CREATE INDEX IX_showtimes_screening_type_start ON dbo.showtimes (screening_type_code, start_at);
 GO
 
 
@@ -964,15 +977,18 @@ GO
 
 
 CREATE TABLE dbo.showtime_price_rules (
-    price_rule_id    BIGINT IDENTITY(1,1) NOT NULL,
-    showtime_id      BIGINT               NOT NULL,
-    rule_code        VARCHAR(40)          NOT NULL,
-    rule_name        NVARCHAR(150)        NOT NULL,
-    adjustment_type  VARCHAR(20)          NOT NULL,
-    adjustment_value DECIMAL(12,2)        NOT NULL,
-    priority         SMALLINT             NOT NULL CONSTRAINT DF_showtime_price_rules_priority DEFAULT 0,
-    is_active        BIT                  NOT NULL CONSTRAINT DF_showtime_price_rules_is_active DEFAULT 1,
-    created_at       DATETIME2(0)         NOT NULL CONSTRAINT DF_showtime_price_rules_created_at DEFAULT SYSUTCDATETIME(),
+    price_rule_id      BIGINT IDENTITY(1,1) NOT NULL,
+    showtime_id        BIGINT               NOT NULL,
+    rule_code          VARCHAR(40)          NOT NULL,
+    rule_name          NVARCHAR(150)        NOT NULL,
+    adjustment_type    VARCHAR(20)          NOT NULL,
+    adjustment_value   DECIMAL(12,2)        NOT NULL,
+    priority           SMALLINT             NOT NULL CONSTRAINT DF_showtime_price_rules_priority DEFAULT 0,
+    is_active          BIT                  NOT NULL CONSTRAINT DF_showtime_price_rules_is_active DEFAULT 1,
+    created_at         DATETIME2(0)         NOT NULL CONSTRAINT DF_showtime_price_rules_created_at DEFAULT SYSUTCDATETIME(),
+    reason             NVARCHAR(1000)       NULL,
+    updated_by_user_id BIGINT               NULL,
+    updated_at         DATETIME2(0)         NOT NULL CONSTRAINT DF_showtime_price_rules_updated_at DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_showtime_price_rules PRIMARY KEY (price_rule_id),
     CONSTRAINT UQ_showtime_price_rules_showtime_code UNIQUE (showtime_id, rule_code),
     CONSTRAINT CK_showtime_price_rules_adjustment_type CHECK (adjustment_type IN ('FIXED_ADD','FIXED_OVERRIDE','PERCENT_ADD','PERCENT_DISCOUNT')),
@@ -982,8 +998,96 @@ CREATE TABLE dbo.showtime_price_rules (
         OR (adjustment_type IN ('PERCENT_ADD','PERCENT_DISCOUNT') AND adjustment_value BETWEEN 0 AND 100)
     ),
     CONSTRAINT CK_showtime_price_rules_priority CHECK (priority >= 0),
-    CONSTRAINT FK_showtime_price_rules_showtimes FOREIGN KEY (showtime_id) REFERENCES dbo.showtimes (showtime_id)
+    CONSTRAINT FK_showtime_price_rules_showtimes FOREIGN KEY (showtime_id) REFERENCES dbo.showtimes (showtime_id),
+    CONSTRAINT FK_showtime_price_rules_updated_by FOREIGN KEY (updated_by_user_id) REFERENCES dbo.users (user_id)
 );
+GO
+CREATE INDEX IX_showtime_price_rules_updated_by ON dbo.showtime_price_rules (updated_by_user_id) WHERE updated_by_user_id IS NOT NULL;
+GO
+
+
+CREATE TABLE dbo.ticket_pricing_rules (
+    price_rule_id            BIGINT IDENTITY(1,1) NOT NULL,
+    rule_name                NVARCHAR(150)        NOT NULL,
+    branch_id                BIGINT               NULL,
+    format_id                INT                  NULL,
+    screening_type_code      VARCHAR(30)          NULL,
+    ticket_type_id           VARCHAR(30)          NULL,
+    day_of_week              TINYINT              NULL,
+    start_time               CHAR(5)              NULL,
+    end_time                 CHAR(5)              NULL,
+    base_price               DECIMAL(12,2)        NOT NULL,
+    currency_code            CHAR(3)              NOT NULL CONSTRAINT DF_ticket_pricing_rules_currency DEFAULT 'VND',
+    effective_from           DATE                 NOT NULL,
+    effective_to             DATE                 NULL,
+    priority                 SMALLINT             NOT NULL CONSTRAINT DF_ticket_pricing_rules_priority DEFAULT 0,
+    is_active                BIT                  NOT NULL CONSTRAINT DF_ticket_pricing_rules_is_active DEFAULT 1,
+    includes_seat_adjustment BIT                  NOT NULL CONSTRAINT DF_ticket_pricing_rules_includes_seat DEFAULT 0,
+    created_at               DATETIME2(0)         NOT NULL CONSTRAINT DF_ticket_pricing_rules_created_at DEFAULT SYSUTCDATETIME(),
+    updated_at               DATETIME2(0)         NOT NULL CONSTRAINT DF_ticket_pricing_rules_updated_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_ticket_pricing_rules PRIMARY KEY (price_rule_id),
+    CONSTRAINT CK_ticket_pricing_rules_name CHECK (LEN(LTRIM(RTRIM(rule_name))) > 0),
+    CONSTRAINT CK_ticket_pricing_rules_screening_type CHECK (screening_type_code IS NULL OR screening_type_code IN ('REGULAR', 'EARLY_RELEASE', 'SNEAK_SHOW', 'SPECIAL_EVENT')),
+    CONSTRAINT CK_ticket_pricing_rules_ticket_type CHECK (ticket_type_id IS NULL OR LEN(LTRIM(RTRIM(ticket_type_id))) > 0),
+    CONSTRAINT CK_ticket_pricing_rules_day CHECK (day_of_week IS NULL OR day_of_week BETWEEN 0 AND 6),
+    CONSTRAINT CK_ticket_pricing_rules_time CHECK (
+        (start_time IS NULL AND end_time IS NULL)
+        OR (
+            start_time IS NOT NULL AND end_time IS NOT NULL
+            AND start_time COLLATE Latin1_General_100_BIN2 LIKE '[0-2][0-9]:[0-5][0-9]'
+            AND end_time COLLATE Latin1_General_100_BIN2 LIKE '[0-2][0-9]:[0-5][0-9]'
+            AND LEFT(start_time, 2) < '24' AND LEFT(end_time, 2) < '24'
+            AND start_time < end_time
+        )
+    ),
+    CONSTRAINT CK_ticket_pricing_rules_price CHECK (base_price >= 0),
+    CONSTRAINT CK_ticket_pricing_rules_currency CHECK (currency_code = 'VND'),
+    CONSTRAINT CK_ticket_pricing_rules_effective CHECK (effective_to IS NULL OR effective_to >= effective_from),
+    CONSTRAINT CK_ticket_pricing_rules_priority CHECK (priority >= 0),
+    CONSTRAINT FK_ticket_pricing_rules_branches FOREIGN KEY (branch_id) REFERENCES dbo.branches (branch_id),
+    CONSTRAINT FK_ticket_pricing_rules_formats FOREIGN KEY (format_id) REFERENCES dbo.screening_formats (format_id)
+);
+GO
+CREATE INDEX IX_ticket_pricing_rules_lookup ON dbo.ticket_pricing_rules (is_active, branch_id, format_id, screening_type_code, effective_from, effective_to, priority DESC)
+    INCLUDE (ticket_type_id, day_of_week, start_time, end_time, base_price, currency_code, includes_seat_adjustment);
+GO
+
+
+CREATE TABLE dbo.seat_surcharge_rules (
+    surcharge_rule_id   BIGINT IDENTITY(1,1) NOT NULL,
+    rule_name           NVARCHAR(150)        NOT NULL,
+    branch_id           BIGINT               NULL,
+    format_id           INT                  NULL,
+    screening_type_code VARCHAR(30)          NULL,
+    seat_type_code      VARCHAR(30)          NOT NULL,
+    adjustment_type     VARCHAR(20)          NOT NULL,
+    adjustment_value    DECIMAL(12,2)        NOT NULL,
+    pair_pricing_mode   VARCHAR(20)          NULL,
+    effective_from      DATE                 NOT NULL,
+    effective_to        DATE                 NULL,
+    priority            SMALLINT             NOT NULL CONSTRAINT DF_seat_surcharge_rules_priority DEFAULT 0,
+    is_active           BIT                  NOT NULL CONSTRAINT DF_seat_surcharge_rules_is_active DEFAULT 1,
+    created_at          DATETIME2(0)         NOT NULL CONSTRAINT DF_seat_surcharge_rules_created_at DEFAULT SYSUTCDATETIME(),
+    updated_at          DATETIME2(0)         NOT NULL CONSTRAINT DF_seat_surcharge_rules_updated_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_seat_surcharge_rules PRIMARY KEY (surcharge_rule_id),
+    CONSTRAINT CK_seat_surcharge_rules_name CHECK (LEN(LTRIM(RTRIM(rule_name))) > 0),
+    CONSTRAINT CK_seat_surcharge_rules_screening_type CHECK (screening_type_code IS NULL OR screening_type_code IN ('REGULAR', 'EARLY_RELEASE', 'SNEAK_SHOW', 'SPECIAL_EVENT')),
+    CONSTRAINT CK_seat_surcharge_rules_adjustment CHECK (adjustment_type IN ('FIXED_AMOUNT', 'PERCENTAGE', 'OVERRIDE')),
+    CONSTRAINT CK_seat_surcharge_rules_value CHECK (
+        (adjustment_type = 'FIXED_AMOUNT' AND adjustment_value >= 0)
+        OR (adjustment_type = 'PERCENTAGE' AND adjustment_value BETWEEN 0 AND 100)
+        OR (adjustment_type = 'OVERRIDE' AND adjustment_value >= 0)
+    ),
+    CONSTRAINT CK_seat_surcharge_rules_pair_mode CHECK (pair_pricing_mode IS NULL OR pair_pricing_mode IN ('PAIR_TOTAL', 'PER_PERSON')),
+    CONSTRAINT CK_seat_surcharge_rules_effective CHECK (effective_to IS NULL OR effective_to >= effective_from),
+    CONSTRAINT CK_seat_surcharge_rules_priority CHECK (priority >= 0),
+    CONSTRAINT FK_seat_surcharge_rules_branches FOREIGN KEY (branch_id) REFERENCES dbo.branches (branch_id),
+    CONSTRAINT FK_seat_surcharge_rules_formats FOREIGN KEY (format_id) REFERENCES dbo.screening_formats (format_id),
+    CONSTRAINT FK_seat_surcharge_rules_seat_types FOREIGN KEY (seat_type_code) REFERENCES dbo.seat_types (type_code)
+);
+GO
+CREATE INDEX IX_seat_surcharge_rules_lookup ON dbo.seat_surcharge_rules (seat_type_code, is_active, branch_id, format_id, screening_type_code, effective_from, effective_to, priority DESC)
+    INCLUDE (adjustment_type, adjustment_value, pair_pricing_mode);
 GO
 
 
@@ -1064,9 +1168,13 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1
         FROM dbo.auditoriums a
+        JOIN dbo.branches b
+          ON b.branch_id = a.branch_id AND b.status = 'ACTIVE'
         JOIN dbo.movie_versions mv
           ON mv.movie_version_id = @movie_version_id
          AND mv.is_active = 1
+        JOIN dbo.screening_formats f
+          ON f.format_id = mv.format_id AND f.is_active = 1
         JOIN dbo.auditorium_screening_formats asf
           ON asf.auditorium_id = a.auditorium_id
          AND asf.format_id = mv.format_id
@@ -1117,6 +1225,37 @@ BEGIN
         );
 
         SET @showtime_id = SCOPE_IDENTITY();
+
+        INSERT INTO dbo.showtime_seats (auditorium_id, showtime_id, seat_id, seat_status, base_price, final_price)
+        SELECT @auditorium_id, @showtime_id, s.seat_id,
+               CASE WHEN EXISTS (
+                   SELECT 1
+                   FROM dbo.seat_unavailability u
+                   WHERE u.seat_id = s.seat_id
+                     AND u.status = 'ACTIVE'
+                     AND u.start_at < @end_at
+                     AND (u.end_at IS NULL OR u.end_at > @start_at)
+               ) THEN 'UNAVAILABLE' ELSE 'AVAILABLE' END,
+               @base_ticket_price,
+               @base_ticket_price
+        FROM dbo.seat_layout_versions lv
+        JOIN dbo.seat_layout_version_seats ls
+          ON ls.layout_version_id = lv.layout_version_id
+         AND ls.auditorium_id = lv.auditorium_id
+         AND ls.is_enabled = 1
+        JOIN dbo.seats s
+          ON s.seat_id = ls.seat_id
+         AND s.auditorium_id = lv.auditorium_id
+         AND s.seat_status = 'ACTIVE'
+        JOIN dbo.seat_types stp
+          ON stp.seat_type_id = s.seat_type_id
+         AND stp.is_active = 1
+        WHERE lv.auditorium_id = @auditorium_id
+          AND lv.version_status = 'PUBLISHED';
+
+        IF @@ROWCOUNT = 0
+            THROW 51007, N'Phòng chiếu chưa có ghế hợp lệ trong sơ đồ đã công bố.', 1;
+
         COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
@@ -1339,6 +1478,7 @@ CREATE TABLE dbo.bookings (
     created_by_user_id BIGINT               NULL,
     created_at         DATETIME2(0)         NOT NULL CONSTRAINT DF_bookings_created_at DEFAULT SYSUTCDATETIME(),
     updated_at         DATETIME2(0)         NOT NULL CONSTRAINT DF_bookings_updated_at DEFAULT SYSUTCDATETIME(),
+    scanned_at         DATETIME2(0)         NULL,
     CONSTRAINT PK_bookings PRIMARY KEY (booking_id),
     CONSTRAINT UQ_bookings_booking_code UNIQUE (booking_code),
     CONSTRAINT UQ_bookings_id_showtime UNIQUE (booking_id, showtime_id),
@@ -1436,12 +1576,14 @@ CREATE TABLE dbo.booking_seats (
     discount_amount  DECIMAL(12,2)        NOT NULL CONSTRAINT DF_booking_seats_discount_amount DEFAULT 0,
     final_price      DECIMAL(12,2)        NOT NULL,
     created_at       DATETIME2(0)         NOT NULL CONSTRAINT DF_booking_seats_created_at DEFAULT SYSUTCDATETIME(),
-    released_at     DATETIME2(0)         NULL,
+    released_at      DATETIME2(0)         NULL,
+    pricing_snapshot NVARCHAR(MAX)        NULL,
     CONSTRAINT PK_booking_seats PRIMARY KEY (booking_seat_id),
     CONSTRAINT CK_booking_seats_seat_price CHECK (seat_price >= 0),
     CONSTRAINT CK_booking_seats_discount_amount CHECK (discount_amount >= 0),
     CONSTRAINT CK_booking_seats_final_price CHECK (final_price >= 0),
     CONSTRAINT CK_booking_seats_amount_math CHECK (final_price = seat_price - discount_amount),
+    CONSTRAINT CK_booking_seats_pricing_snapshot CHECK (pricing_snapshot IS NULL OR ISJSON(pricing_snapshot) = 1),
     CONSTRAINT FK_booking_seats_bookings FOREIGN KEY (booking_id, showtime_id) REFERENCES dbo.bookings (booking_id, showtime_id),
     CONSTRAINT FK_booking_seats_showtime_seats FOREIGN KEY (showtime_seat_id, showtime_id) REFERENCES dbo.showtime_seats (showtime_seat_id, showtime_id)
 );
@@ -1449,6 +1591,28 @@ GO
 CREATE UNIQUE INDEX UX_booking_seats_active_seat ON dbo.booking_seats (showtime_seat_id) WHERE released_at IS NULL;
 GO
 CREATE INDEX IX_booking_seats_booking_id ON dbo.booking_seats (booking_id);
+GO
+CREATE TRIGGER dbo.TRG_booking_seats_pricing_snapshot_immutable
+ON dbo.booking_seats
+AFTER UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS (
+        SELECT 1
+        FROM deleted d
+        LEFT JOIN inserted i ON i.booking_seat_id = d.booking_seat_id
+        WHERE d.pricing_snapshot IS NOT NULL
+          AND (
+              i.booking_seat_id IS NULL
+              OR i.pricing_snapshot IS NULL
+              OR DATALENGTH(i.pricing_snapshot) <> DATALENGTH(d.pricing_snapshot)
+              OR i.pricing_snapshot COLLATE Latin1_General_100_BIN2 <> d.pricing_snapshot COLLATE Latin1_General_100_BIN2
+          )
+    )
+        THROW 52906, N'Pricing snapshot đã chốt không được sửa hoặc xóa.', 1;
+END;
 GO
 
 
@@ -1773,6 +1937,183 @@ END
 GO
 
 
+CREATE PROCEDURE dbo.usp_booking_scan
+    @booking_code        VARCHAR(40),
+    @branch_id           BIGINT,
+    @scanned_by_user_id  BIGINT,
+    @device_code         VARCHAR(50) = NULL,
+    @scan_at             DATETIME2(0) = NULL,
+    @early_entry_minutes SMALLINT = 30,
+    @late_entry_minutes  SMALLINT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF @booking_code IS NULL OR LTRIM(RTRIM(@booking_code)) = ''
+        THROW 52701, N'Mã booking không được để trống.', 1;
+
+    IF @early_entry_minutes < 0 OR @late_entry_minutes < 0
+        THROW 52702, N'Khung thời gian vào rạp không hợp lệ.', 1;
+
+    SET @scan_at = COALESCE(@scan_at, SYSDATETIME());
+
+    DECLARE @confirmed_status_id SMALLINT =
+        (SELECT booking_status_id FROM dbo.booking_statuses WHERE status_code = 'CONFIRMED' AND is_active = 1);
+    IF @confirmed_status_id IS NULL
+        THROW 52703, N'Chưa cấu hình trạng thái booking CONFIRMED.', 1;
+
+    DECLARE @booking_id BIGINT,
+            @booking_status_code VARCHAR(30),
+            @booking_branch_id BIGINT,
+            @showtime_id BIGINT,
+            @showtime_start_at DATETIME2(0),
+            @showtime_end_at DATETIME2(0),
+            @scanned_at_existing DATETIME2(0);
+
+    DECLARE @scan_result BIT = 0;
+    DECLARE @scan_error NVARCHAR(300);
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        SELECT @booking_id = b.booking_id,
+               @booking_status_code = bs.status_code,
+               @booking_branch_id = b.branch_id,
+               @showtime_id = b.showtime_id,
+               @scanned_at_existing = b.scanned_at
+        FROM dbo.bookings b WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.booking_statuses bs ON bs.booking_status_id = b.booking_status_id
+        WHERE b.booking_code = @booking_code;
+
+        IF @booking_id IS NULL
+        BEGIN
+            SET @scan_error = N'Booking không tồn tại.';
+        END
+        ELSE IF @booking_status_code <> 'CONFIRMED'
+        BEGIN
+            SET @scan_error = N'Booking không ở trạng thái CONFIRMED.';
+        END
+        ELSE IF @booking_branch_id <> @branch_id
+        BEGIN
+            SET @scan_error = N'Booking thuộc chi nhánh khác.';
+        END
+        ELSE IF @scanned_at_existing IS NOT NULL
+        BEGIN
+            SET @scan_error = N'Booking đã được quét trước đó.';
+        END
+        ELSE
+        BEGIN
+            SELECT @showtime_start_at = s.start_at,
+                   @showtime_end_at = s.end_at
+            FROM dbo.showtimes s
+            WHERE s.showtime_id = @showtime_id;
+
+            IF @showtime_start_at IS NULL OR @showtime_end_at IS NULL
+            BEGIN
+                SET @scan_error = N'Suất chiếu không hợp lệ.';
+            END
+            ELSE IF @scan_at < DATEADD(MINUTE, -@early_entry_minutes, @showtime_start_at)
+                 OR @scan_at > DATEADD(MINUTE, @late_entry_minutes, @showtime_end_at)
+            BEGIN
+                SET @scan_error = N'Ngoài thời gian cho phép vào rạp.';
+            END
+            ELSE
+            BEGIN
+                UPDATE dbo.bookings
+                SET scanned_at = @scan_at,
+                    updated_at = SYSUTCDATETIME()
+                WHERE booking_id = @booking_id
+                  AND scanned_at IS NULL;
+
+                IF @@ROWCOUNT = 1
+                BEGIN
+                    SET @scan_result = 1;
+                    SET @scan_error = NULL;
+                END
+                ELSE
+                BEGIN
+                    SET @scan_error = N'Booking vừa được quét bởi giao dịch khác.';
+                END;
+            END;
+        END;
+
+        IF @scan_result = 1
+        BEGIN
+            DECLARE @issued_status_id SMALLINT =
+                (SELECT ticket_status_id FROM dbo.ticket_statuses WHERE status_code = 'ISSUED');
+            DECLARE @used_status_id SMALLINT =
+                (SELECT ticket_status_id FROM dbo.ticket_statuses WHERE status_code = 'USED');
+
+            IF @issued_status_id IS NULL OR @used_status_id IS NULL
+                THROW 52704, N'Chưa cấu hình trạng thái vé ISSUED/USED.', 1;
+
+            DECLARE @ticket_ids TABLE (ticket_id BIGINT PRIMARY KEY, booking_seat_id BIGINT NOT NULL);
+            INSERT INTO @ticket_ids (ticket_id, booking_seat_id)
+            SELECT t.ticket_id, t.booking_seat_id
+            FROM dbo.tickets t
+            JOIN dbo.booking_seats bs ON bs.booking_seat_id = t.booking_seat_id
+            WHERE bs.booking_id = @booking_id
+              AND t.ticket_status_id = @issued_status_id;
+
+            UPDATE t
+            SET t.ticket_status_id = @used_status_id,
+                t.used_at = @scan_at
+            FROM dbo.tickets t
+            JOIN @ticket_ids ti ON ti.ticket_id = t.ticket_id;
+
+            INSERT INTO dbo.ticket_validations (
+                ticket_id, scanned_qr_hash, validated_by_user_id, branch_id,
+                validation_result, rejection_reason, device_code, scanned_at
+            )
+            SELECT
+                ti.ticket_id,
+                t.qr_token_hash,
+                @scanned_by_user_id,
+                @branch_id,
+                'ACCEPTED',
+                NULL,
+                @device_code,
+                @scan_at
+            FROM @ticket_ids ti
+            JOIN dbo.tickets t ON t.ticket_id = ti.ticket_id;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO dbo.ticket_validations (
+                ticket_id, scanned_qr_hash, validated_by_user_id, branch_id,
+                validation_result, rejection_reason, device_code, scanned_at
+            )
+            VALUES (
+                NULL,
+                @booking_code,
+                @scanned_by_user_id,
+                @branch_id,
+                'REJECTED',
+                @scan_error,
+                @device_code,
+                @scan_at
+            );
+        END;
+
+        COMMIT TRANSACTION;
+
+        SELECT
+            @booking_id AS booking_id,
+            @booking_code AS booking_code,
+            @booking_status_code AS status,
+            @scan_at AS scanned_at,
+            @scan_result AS success,
+            @scan_error AS error_message;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END
+GO
+
+
 
 
 CREATE TABLE dbo.fnb_categories (
@@ -1960,6 +2301,75 @@ CREATE TABLE dbo.fnb_order_items (
 GO
 
 
+CREATE TABLE dbo.promotion_codes (
+    promo_code_id           BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_promotion_codes PRIMARY KEY,
+    promo_code              VARCHAR(40)          NOT NULL,
+    branch_id               BIGINT               NULL REFERENCES dbo.branches (branch_id),
+    discount_type           VARCHAR(10)          NOT NULL CONSTRAINT DF_promotion_codes_discount_type DEFAULT 'AMOUNT',
+    discount_value          DECIMAL(14,2)        NOT NULL,
+    max_discount_amount     DECIMAL(14,2)        NULL,
+    min_order_amount        DECIMAL(14,2)        NOT NULL CONSTRAINT DF_promotion_codes_min_order DEFAULT 0,
+    max_uses                INT                  NULL,
+    max_uses_per_user       INT                  NULL,
+    starts_at               DATETIME2(0)         NULL,
+    expires_at              DATETIME2(0)         NULL,
+    is_active               BIT                  NOT NULL CONSTRAINT DF_promotion_codes_is_active DEFAULT 1,
+    created_at              DATETIME2(0)         NOT NULL CONSTRAINT DF_promotion_codes_created_at DEFAULT SYSUTCDATETIME(),
+    updated_at              DATETIME2(0)         NOT NULL CONSTRAINT DF_promotion_codes_updated_at DEFAULT SYSUTCDATETIME(),
+    display_title           NVARCHAR(150)        NOT NULL CONSTRAINT DF_promotion_codes_display_title DEFAULT N'',
+    display_description     NVARCHAR(1000)       NULL,
+    display_image_url       NVARCHAR(500)        NULL,
+    allowed_screening_types NVARCHAR(500)        NULL,
+    allowed_seat_types      NVARCHAR(1000)       NULL,
+    CONSTRAINT UQ_promotion_codes_code UNIQUE (promo_code),
+    CONSTRAINT CK_promotion_codes_discount_type CHECK (discount_type IN ('PERCENT','AMOUNT')),
+    CONSTRAINT CK_promotion_codes_discount_value CHECK (discount_value > 0),
+    CONSTRAINT CK_promotion_codes_percent CHECK (discount_type <> 'PERCENT' OR discount_value <= 100),
+    CONSTRAINT CK_promotion_codes_max_discount CHECK (max_discount_amount IS NULL OR max_discount_amount > 0),
+    CONSTRAINT CK_promotion_codes_min_order CHECK (min_order_amount >= 0),
+    CONSTRAINT CK_promotion_codes_max_uses CHECK (max_uses IS NULL OR max_uses > 0),
+    CONSTRAINT CK_promotion_codes_max_uses_per_user CHECK (max_uses_per_user IS NULL OR max_uses_per_user > 0),
+    CONSTRAINT CK_promotion_codes_window CHECK (expires_at IS NULL OR starts_at IS NULL OR starts_at < expires_at),
+    CONSTRAINT CK_promotion_codes_screening_types_json CHECK (allowed_screening_types IS NULL OR ISJSON(allowed_screening_types) = 1),
+    CONSTRAINT CK_promotion_codes_seat_types_json CHECK (allowed_seat_types IS NULL OR ISJSON(allowed_seat_types) = 1)
+);
+GO
+
+
+CREATE TABLE dbo.promotion_redemptions (
+    promotion_redemption_id BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_promotion_redemptions PRIMARY KEY,
+    promo_code_id           BIGINT        NOT NULL REFERENCES dbo.promotion_codes (promo_code_id),
+    booking_id              BIGINT        NOT NULL REFERENCES dbo.bookings (booking_id),
+    user_id                 BIGINT        NULL REFERENCES dbo.users (user_id),
+    discount_amount         DECIMAL(14,2) NOT NULL,
+    redemption_status       VARCHAR(10)   NOT NULL CONSTRAINT DF_promotion_redemptions_status DEFAULT 'ACTIVE',
+    created_at              DATETIME2(0)  NOT NULL CONSTRAINT DF_promotion_redemptions_created_at DEFAULT SYSUTCDATETIME(),
+    voided_at               DATETIME2(0)  NULL,
+    CONSTRAINT CK_promotion_redemptions_amount CHECK (discount_amount > 0),
+    CONSTRAINT CK_promotion_redemptions_status CHECK (redemption_status IN ('ACTIVE','VOID')),
+    CONSTRAINT CK_promotion_redemptions_voided CHECK (
+        (redemption_status = 'ACTIVE' AND voided_at IS NULL)
+        OR (redemption_status = 'VOID' AND voided_at IS NOT NULL)
+    )
+);
+GO
+CREATE UNIQUE INDEX UX_promotion_redemptions_active_booking
+    ON dbo.promotion_redemptions (booking_id) WHERE redemption_status = 'ACTIVE';
+GO
+CREATE INDEX IX_promotion_redemptions_code_status
+    ON dbo.promotion_redemptions (promo_code_id, redemption_status) INCLUDE (user_id);
+GO
+CREATE TRIGGER dbo.TRG_promotion_redemptions_no_delete
+ON dbo.promotion_redemptions
+INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    THROW 53000, N'promotion_redemptions chỉ được ghi thêm hoặc chuyển VOID; không xóa.', 1;
+END;
+GO
+
+
 
 
 
@@ -2058,6 +2468,54 @@ GO
 CREATE INDEX IX_payment_transactions_status_created ON dbo.payment_transactions (status, created_at);
 GO
 CREATE INDEX IX_payment_transactions_provider_paid ON dbo.payment_transactions (provider_id, paid_at);
+GO
+
+
+CREATE TABLE dbo.loyalty_accounts (
+    user_id                   BIGINT       NOT NULL,
+    balance_points            INT          NOT NULL CONSTRAINT DF_loyalty_accounts_balance_points DEFAULT 0,
+    lifetime_earned_points    INT          NOT NULL CONSTRAINT DF_loyalty_accounts_lifetime_earned_points DEFAULT 0,
+    lifetime_redeemed_points  INT          NOT NULL CONSTRAINT DF_loyalty_accounts_lifetime_redeemed_points DEFAULT 0,
+    created_at                DATETIME2(0) NOT NULL CONSTRAINT DF_loyalty_accounts_created_at DEFAULT SYSUTCDATETIME(),
+    updated_at                DATETIME2(0) NOT NULL CONSTRAINT DF_loyalty_accounts_updated_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_loyalty_accounts PRIMARY KEY (user_id),
+    CONSTRAINT CK_loyalty_accounts_balance_points CHECK (balance_points >= 0),
+    CONSTRAINT CK_loyalty_accounts_lifetime_earned CHECK (lifetime_earned_points >= 0),
+    CONSTRAINT CK_loyalty_accounts_lifetime_redeemed CHECK (lifetime_redeemed_points >= 0),
+    CONSTRAINT FK_loyalty_accounts_users FOREIGN KEY (user_id) REFERENCES dbo.users (user_id)
+);
+GO
+
+
+CREATE TABLE dbo.loyalty_ledger (
+    ledger_id      BIGINT IDENTITY(1,1) NOT NULL,
+    user_id        BIGINT               NOT NULL,
+    change_type    VARCHAR(20)          NOT NULL,
+    points_delta   INT                  NOT NULL,
+    booking_id     BIGINT               NULL,
+    payment_id     BIGINT               NULL,
+    reference_code VARCHAR(100)         NULL,
+    created_at     DATETIME2(0)         NOT NULL CONSTRAINT DF_loyalty_ledger_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_loyalty_ledger PRIMARY KEY (ledger_id),
+    CONSTRAINT CK_loyalty_ledger_change_type CHECK (change_type IN ('EARN','REDEEM','ADJUST')),
+    CONSTRAINT FK_loyalty_ledger_users FOREIGN KEY (user_id) REFERENCES dbo.users (user_id),
+    CONSTRAINT FK_loyalty_ledger_bookings FOREIGN KEY (booking_id) REFERENCES dbo.bookings (booking_id),
+    CONSTRAINT FK_loyalty_ledger_payments FOREIGN KEY (payment_id) REFERENCES dbo.payment_transactions (payment_transaction_id)
+);
+GO
+CREATE UNIQUE INDEX UX_loyalty_ledger_earn_payment
+ON dbo.loyalty_ledger (payment_id)
+WHERE change_type = 'EARN' AND payment_id IS NOT NULL;
+GO
+CREATE UNIQUE INDEX UX_loyalty_ledger_redeem_booking
+ON dbo.loyalty_ledger (booking_id)
+WHERE change_type = 'REDEEM' AND booking_id IS NOT NULL;
+GO
+CREATE UNIQUE INDEX UX_loyalty_ledger_adjust_reference
+ON dbo.loyalty_ledger (reference_code)
+WHERE reference_code IS NOT NULL;
+GO
+CREATE INDEX IX_loyalty_ledger_user_id ON dbo.loyalty_ledger (user_id, ledger_id);
 GO
 
 
@@ -2532,6 +2990,7 @@ BEGIN
             THROW 52131, N'Giao dịch không ở trạng thái có thể chốt.', 1;
 
         DECLARE @booking_status_code VARCHAR(30),
+                @booking_user_id BIGINT,
                 @booking_total DECIMAL(18,2) = 0,
                 @booking_currency CHAR(3),
                 @booking_expires_at DATETIME2(0),
@@ -2540,6 +2999,7 @@ BEGIN
                 @fnb_currency CHAR(3);
 
         SELECT @booking_status_code = bs.status_code,
+               @booking_user_id = b.user_id,
                @booking_total = b.total_amount,
                @booking_currency = b.currency_code,
                @booking_expires_at = b.expires_at
@@ -2685,6 +3145,31 @@ BEGIN
 
         INSERT INTO dbo.booking_audit_logs (booking_id, actor_type, action_code, new_values)
         VALUES (@booking_id, 'SYSTEM', 'PAYMENT_SUCCESS', @audit_json);
+
+        DECLARE @earn_vnd_per_point INT =
+            TRY_CONVERT(INT, (SELECT TOP (1) CONVERT(NVARCHAR(100), setting_value) FROM dbo.system_settings WHERE setting_key = 'LOYALTY_EARN_VND_PER_POINT'));
+        IF @earn_vnd_per_point IS NULL OR @earn_vnd_per_point <= 0
+            THROW 52136, N'Tỷ lệ tích điểm không hợp lệ.', 1;
+        DECLARE @earn_points INT = CONVERT(INT, FLOOR(@tx_amount / @earn_vnd_per_point));
+        IF @booking_user_id IS NOT NULL
+           AND @earn_points > 0
+           AND NOT EXISTS (
+               SELECT 1 FROM dbo.loyalty_ledger
+               WHERE change_type = 'EARN' AND payment_id = @payment_transaction_id
+           )
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM dbo.loyalty_accounts WHERE user_id = @booking_user_id)
+                INSERT INTO dbo.loyalty_accounts (user_id) VALUES (@booking_user_id);
+
+            UPDATE dbo.loyalty_accounts
+            SET balance_points = balance_points + @earn_points,
+                lifetime_earned_points = lifetime_earned_points + @earn_points,
+                updated_at = @now_utc
+            WHERE user_id = @booking_user_id;
+
+            INSERT INTO dbo.loyalty_ledger (user_id, change_type, points_delta, booking_id, payment_id)
+            VALUES (@booking_user_id, 'EARN', @earn_points, @booking_id, @payment_transaction_id);
+        END;
         END;
 
         COMMIT TRANSACTION;
@@ -3966,10 +4451,12 @@ INSERT INTO dbo.room_types (type_code, type_name, display_order) VALUES
 GO
 
 INSERT INTO dbo.seat_types (type_code, type_name, description, seat_unit_count, display_order) VALUES
-    ('STANDARD',   N'Ghế thường',    N'Ghế đơn',                  1, 1),
-    ('PREMIUM',    N'Ghế cao cấp',   N'Ghế đơn cao cấp',          1, 2),
-    ('COUPLE',     N'Ghế đôi',       N'Hai vị trí ngồi liên kết', 2, 3),
-    ('WHEELCHAIR', N'Vị trí xe lăn', N'Chỗ dành cho xe lăn',      1, 4);
+    ('STANDARD',             N'Ghế thường',        N'Ghế đơn',                                                  1, 1),
+    ('PREMIUM',              N'Ghế cao cấp',       N'Ghế đơn cao cấp',                                          1, 2),
+    ('COUPLE',               N'Ghế đôi',           N'Hai vị trí ngồi liên kết',                                 2, 3),
+    ('WHEELCHAIR',           N'Vị trí xe lăn',     N'Chỗ dành cho xe lăn',                                      1, 4),
+    ('WHEELCHAIR_SPACE',     N'Vị trí xe lăn',     N'Vị trí dành cho khách sử dụng xe lăn.',                    1, 100),
+    ('ACCESSIBLE_COMPANION', N'Ghế người đi cùng', N'Ghế dành cho người đi cùng khách cần hỗ trợ tiếp cận.',    1, 101);
 GO
 
 INSERT INTO dbo.genres (genre_code, genre_name, display_order) VALUES
@@ -5212,7 +5699,11 @@ INSERT INTO dbo.system_settings (setting_key, setting_value, value_type, descrip
     ('DEFAULT_CURRENCY', 'VND', 'STRING', N'Mã tiền tệ mặc định'),
     ('DEFAULT_TIMEZONE', 'Asia/Ho_Chi_Minh', 'STRING', N'Múi giờ hiển thị'),
     ('BOOKING_HOLD_MINUTES', '10', 'INTEGER', N'Số phút giữ ghế trước khi hết hạn'),
-    ('MAINTENANCE_MODE', 'false', 'BOOLEAN', N'Chế độ bảo trì toàn hệ thống');
+    ('MAINTENANCE_MODE', 'false', 'BOOLEAN', N'Chế độ bảo trì toàn hệ thống'),
+    ('LOYALTY_EARN_VND_PER_POINT', '10000', 'INTEGER', N'Số đồng đã thanh toán để tích lũy một điểm Marumo Point'),
+    ('LOYALTY_REDEEM_VND_PER_POINT', '1000', 'INTEGER', N'Số đồng được thanh toán bằng một điểm Marumo Point'),
+    ('LOYALTY_CONVERSION_VERSION', '2', 'INTEGER', N'Đơn vị Marumo Point đã được chuyển đổi sang tỷ giá mới'),
+    ('SHOWTIME_AUTO_SEATS_VERSION', N'2', 'INTEGER', N'Showtime seat inventory follows the published layout and seat availability');
 GO
 
 
@@ -5324,6 +5815,25 @@ BEGIN
             updated_at = @utc
         WHERE payment_transaction_id = @payment_id AND status IN ('PENDING','PROCESSING');
         UPDATE dbo.bookings SET booking_status_id = @target, updated_at = @utc WHERE booking_id = @booking_id;
+        DECLARE @fnb_pending BIGINT;
+        SELECT @fnb_pending = MIN(fnb_order_id)
+        FROM dbo.fnb_orders
+        WHERE booking_id = @booking_id AND order_status = 'PENDING';
+        IF @fnb_pending IS NOT NULL
+        BEGIN
+            EXEC dbo.usp_fnb_lock_stock;
+            DELETE r
+            FROM dbo.fnb_stock_reservations r
+            WHERE r.fnb_order_id = @fnb_pending AND r.expires_at IS NOT NULL;
+            UPDATE dbo.fnb_orders SET order_status = 'CANCELLED', updated_at = @utc
+            WHERE fnb_order_id = @fnb_pending AND order_status = 'PENDING';
+        END;
+        IF @current = 'PENDING_PAYMENT'
+        BEGIN
+            UPDATE pr SET redemption_status = 'VOID', voided_at = @now
+            FROM dbo.promotion_redemptions pr
+            WHERE pr.booking_id = @booking_id AND pr.redemption_status = 'ACTIVE';
+        END;
         IF @status_code = 'CANCELLED'
             INSERT dbo.booking_cancellations (booking_id,requested_by_user_id,processed_by_user_id,cancellation_code,
                 cancellation_reason,cancellation_status,requested_at,processed_at)
@@ -5338,5 +5848,405 @@ BEGIN
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
         THROW;
     END CATCH;
+END
+GO
+
+
+CREATE PROCEDURE dbo.usp_booking_apply_promo
+    @booking_id BIGINT,
+    @promo_code VARCHAR(40),
+    @user_id    BIGINT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @code VARCHAR(40) = UPPER(LTRIM(RTRIM(@promo_code)));
+    IF @code IS NULL OR @code = ''
+        THROW 53001, N'Mã khuyến mãi không được để trống.', 1;
+
+    DECLARE @booking_subtotal DECIMAL(14,2), @booking_discount DECIMAL(14,2),
+            @branch_id BIGINT, @booking_status VARCHAR(30);
+    SELECT @booking_subtotal = b.subtotal_amount, @booking_discount = b.discount_amount,
+           @branch_id = b.branch_id, @booking_status = st.status_code
+    FROM dbo.bookings b WITH (UPDLOCK, HOLDLOCK)
+    JOIN dbo.booking_statuses st ON st.booking_status_id = b.booking_status_id
+    WHERE b.booking_id = @booking_id;
+    IF @booking_status IS NULL
+        THROW 53002, N'Booking không tồn tại.', 1;
+    IF @booking_status <> 'PENDING_PAYMENT'
+        THROW 53003, N'Booking không còn ở trạng thái chờ thanh toán.', 1;
+    IF @booking_discount > 0
+        THROW 53011, N'Booking đã áp dụng một mã khuyến mãi.', 1;
+
+    DECLARE @fnb_subtotal DECIMAL(14,2) = 0;
+    SELECT @fnb_subtotal = fo.subtotal
+    FROM dbo.fnb_orders fo WITH (UPDLOCK, HOLDLOCK)
+    WHERE fo.booking_id = @booking_id AND fo.order_status = 'PENDING';
+    DECLARE @combined DECIMAL(14,2) = @booking_subtotal + @fnb_subtotal;
+
+    DECLARE @promo_id BIGINT, @discount_type VARCHAR(10), @discount_value DECIMAL(14,2),
+            @max_discount DECIMAL(14,2), @min_order DECIMAL(14,2), @max_uses INT,
+            @max_uses_per_user INT, @starts_at DATETIME2(0), @expires_at DATETIME2(0),
+            @is_active BIT, @promo_branch BIGINT;
+    SELECT @promo_id = promo_code_id, @discount_type = discount_type, @discount_value = discount_value,
+           @max_discount = max_discount_amount, @min_order = min_order_amount, @max_uses = max_uses,
+           @max_uses_per_user = max_uses_per_user, @starts_at = starts_at, @expires_at = expires_at,
+           @is_active = is_active, @promo_branch = branch_id
+    FROM dbo.promotion_codes WITH (UPDLOCK, HOLDLOCK)
+    WHERE promo_code = @code;
+    IF @promo_id IS NULL OR @is_active = 0
+        THROW 53004, N'Mã khuyến mãi không tồn tại hoặc đã ngừng áp dụng.', 1;
+    IF @promo_branch IS NOT NULL AND @promo_branch <> @branch_id
+        THROW 53005, N'Mã khuyến mãi không áp dụng cho chi nhánh này.', 1;
+    DECLARE @now DATETIME2(0) = SYSDATETIME();
+    IF (@starts_at IS NOT NULL AND @starts_at > @now) OR (@expires_at IS NOT NULL AND @expires_at <= @now)
+        THROW 53006, N'Mã khuyến mãi đã hết hiệu lực hoặc chưa mở.', 1;
+    IF @combined < @min_order
+        THROW 53007, N'Đơn chưa đạt giá trị tối thiểu để dùng mã khuyến mãi.', 1;
+
+    DECLARE @active_total INT = (
+        SELECT COUNT(*) FROM dbo.promotion_redemptions
+        WHERE promo_code_id = @promo_id AND redemption_status = 'ACTIVE');
+    IF @max_uses IS NOT NULL AND @active_total >= @max_uses
+        THROW 53008, N'Mã khuyến mãi đã hết số lượt sử dụng.', 1;
+    IF @max_uses_per_user IS NOT NULL AND @user_id IS NOT NULL
+    BEGIN
+        DECLARE @active_user INT = (
+            SELECT COUNT(*) FROM dbo.promotion_redemptions
+            WHERE promo_code_id = @promo_id AND redemption_status = 'ACTIVE' AND user_id = @user_id);
+        IF @active_user >= @max_uses_per_user
+            THROW 53009, N'Tài khoản đã dùng hết số lượt cho phép của mã khuyến mãi.', 1;
+    END
+
+    DECLARE @discount DECIMAL(14,2);
+    IF @discount_type = 'PERCENT'
+        SET @discount = ROUND(@booking_subtotal * @discount_value / 100.0, 2);
+    ELSE
+        SET @discount = @discount_value;
+    IF @max_discount IS NOT NULL AND @discount > @max_discount
+        SET @discount = @max_discount;
+    IF @discount > @booking_subtotal
+        SET @discount = @booking_subtotal;
+    IF @discount <= 0
+        THROW 53010, N'Mã khuyến mãi không tạo được số tiền giảm hợp lệ.', 1;
+
+    INSERT dbo.promotion_redemptions (promo_code_id, booking_id, user_id, discount_amount)
+    VALUES (@promo_id, @booking_id, @user_id, @discount);
+
+    UPDATE dbo.bookings
+    SET discount_amount = @discount,
+        total_amount = @booking_subtotal - @discount,
+        updated_at = SYSUTCDATETIME()
+    WHERE booking_id = @booking_id;
+END
+GO
+
+
+CREATE PROCEDURE dbo.usp_booking_pay_with_points
+    @booking_id BIGINT,
+    @user_id    BIGINT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @now_utc DATETIME2(0) = SYSUTCDATETIME();
+    DECLARE @now DATETIME2(0) = SYSDATETIME();
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @status_code VARCHAR(30),
+                @expires_at DATETIME2(0),
+                @total_amount DECIMAL(14,2);
+
+        SELECT @status_code = st.status_code,
+               @expires_at = b.expires_at,
+               @total_amount = b.total_amount
+        FROM dbo.bookings b WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.booking_statuses st ON st.booking_status_id = b.booking_status_id
+        WHERE b.booking_id = @booking_id AND b.user_id = @user_id;
+
+        IF @status_code IS NULL
+        BEGIN
+            IF EXISTS (SELECT 1 FROM dbo.bookings WHERE booking_id = @booking_id)
+                THROW 52802, N'Booking không thuộc về người dùng này.', 1;
+            THROW 52801, N'Booking không tồn tại.', 1;
+        END;
+
+        DECLARE @fnb_order_id BIGINT;
+        SELECT @fnb_order_id = fo.fnb_order_id
+        FROM dbo.fnb_orders fo WITH (UPDLOCK, HOLDLOCK)
+        WHERE fo.booking_id = @booking_id AND fo.order_status = 'PENDING';
+        IF @fnb_order_id IS NOT NULL
+        BEGIN
+            SELECT @total_amount = @total_amount + fo.total_amount
+            FROM dbo.fnb_orders fo WITH (UPDLOCK, HOLDLOCK)
+            WHERE fo.fnb_order_id = @fnb_order_id;
+        END;
+
+        DECLARE @already_paid BIT = 0;
+        IF @status_code = 'CONFIRMED'
+           AND EXISTS (
+               SELECT 1 FROM dbo.loyalty_ledger
+               WHERE change_type = 'REDEEM' AND booking_id = @booking_id
+           )
+            SET @already_paid = 1;
+
+        IF @already_paid = 0 AND @status_code <> 'PENDING_PAYMENT'
+        BEGIN
+            IF @status_code = 'EXPIRED'
+                THROW 52803, N'Booking đã hết hạn giữ ghế.', 1;
+            THROW 52804, N'Booking không ở trạng thái chờ thanh toán.', 1;
+        END;
+
+        IF @already_paid = 0 AND (@expires_at IS NULL OR @expires_at <= @now)
+            THROW 52803, N'Booking đã hết hạn giữ ghế.', 1;
+
+        DECLARE @points_required INT;
+        IF EXISTS (
+            SELECT 1 FROM dbo.system_settings
+            WHERE setting_key = 'LOYALTY_CONVERSION_VERSION' AND setting_value = '2'
+        )
+        BEGIN
+            DECLARE @redeem_vnd_per_point INT = TRY_CONVERT(INT, (
+                SELECT TOP (1) CONVERT(NVARCHAR(100), setting_value)
+                FROM dbo.system_settings
+                WHERE setting_key = 'LOYALTY_REDEEM_VND_PER_POINT'
+            ));
+            IF @redeem_vnd_per_point IS NULL OR @redeem_vnd_per_point <= 0
+                THROW 52809, N'Tỷ lệ đổi điểm không hợp lệ.', 1;
+            SET @points_required = CONVERT(INT, CEILING(@total_amount / @redeem_vnd_per_point));
+        END
+        ELSE
+            SET @points_required = CONVERT(INT, FLOOR(@total_amount));
+
+        IF @already_paid = 0
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM dbo.loyalty_accounts WHERE user_id = @user_id)
+                INSERT INTO dbo.loyalty_accounts (user_id) VALUES (@user_id);
+
+            UPDATE dbo.loyalty_accounts
+            SET balance_points = balance_points - @points_required,
+                lifetime_redeemed_points = lifetime_redeemed_points + @points_required,
+                updated_at = @now_utc
+            WHERE user_id = @user_id
+              AND balance_points >= @points_required;
+
+            IF @@ROWCOUNT = 0
+                THROW 52806, N'Số dư điểm Marumo Point không đủ để trả booking này.', 1;
+
+            BEGIN TRY
+                INSERT INTO dbo.loyalty_ledger (user_id, change_type, points_delta, booking_id)
+                VALUES (@user_id, 'REDEEM', -@points_required, @booking_id);
+            END TRY
+            BEGIN CATCH
+                IF ERROR_NUMBER() IN (2627, 2601)
+                   AND ERROR_MESSAGE() LIKE '%UX_loyalty_ledger_redeem_booking%'
+                BEGIN
+                    ROLLBACK TRANSACTION;
+                    SET @already_paid = 1;
+                END
+                ELSE
+                    THROW;
+            END CATCH;
+        END;
+
+        IF @already_paid = 0
+        BEGIN
+            DECLARE @pending_booking_status_id SMALLINT =
+                (SELECT booking_status_id FROM dbo.booking_statuses WHERE status_code = 'PENDING_PAYMENT');
+            DECLARE @confirmed_booking_status_id SMALLINT =
+                (SELECT booking_status_id FROM dbo.booking_statuses WHERE status_code = 'CONFIRMED');
+            DECLARE @issued_ticket_status_id SMALLINT =
+                (SELECT ticket_status_id FROM dbo.ticket_statuses WHERE status_code = 'ISSUED');
+
+            IF @pending_booking_status_id IS NULL
+               OR @confirmed_booking_status_id IS NULL
+               OR @issued_ticket_status_id IS NULL
+                THROW 52809, N'Thiếu cấu hình trạng thái booking/vé.', 1;
+
+            DECLARE @locked_showtime_seat_id BIGINT;
+            SELECT @locked_showtime_seat_id = ss.showtime_seat_id
+            FROM dbo.showtime_seats ss WITH (UPDLOCK, HOLDLOCK)
+            JOIN dbo.booking_seats bs WITH (UPDLOCK, HOLDLOCK) ON bs.showtime_seat_id = ss.showtime_seat_id
+            WHERE bs.booking_id = @booking_id;
+
+            IF NOT EXISTS (SELECT 1 FROM dbo.booking_seats WHERE booking_id = @booking_id)
+                THROW 52808, N'Booking không có ghế để phát hành vé.', 1;
+
+            IF EXISTS (
+                SELECT 1
+                FROM dbo.booking_seats bs WITH (UPDLOCK, HOLDLOCK)
+                JOIN dbo.showtime_seats ss WITH (UPDLOCK, HOLDLOCK) ON ss.showtime_seat_id = bs.showtime_seat_id
+                WHERE bs.booking_id = @booking_id
+                  AND (bs.released_at IS NOT NULL OR ss.seat_status NOT IN ('BOOKED','HELD','SOLD'))
+            )
+                THROW 52808, N'Có ghế của booking không ở trạng thái giữ hoặc đã bán.', 1;
+
+            UPDATE dbo.bookings
+            SET booking_status_id = @confirmed_booking_status_id,
+                confirmed_at = @now,
+                updated_at = @now_utc
+            WHERE booking_id = @booking_id
+              AND booking_status_id = @pending_booking_status_id;
+
+            IF @@ROWCOUNT <> 1
+                THROW 52807, N'Booking vừa được thay đổi bởi luồng khác.', 1;
+
+            UPDATE ss
+            SET seat_status = 'SOLD',
+                hold_expires_at = NULL,
+                held_by_session_id = NULL,
+                updated_at = @now_utc
+            FROM dbo.showtime_seats ss
+            JOIN dbo.booking_seats bs ON bs.showtime_seat_id = ss.showtime_seat_id
+            WHERE bs.booking_id = @booking_id
+              AND ss.seat_status IN ('BOOKED','HELD');
+
+            UPDATE dbo.seat_holds
+            SET hold_status = 'CONVERTED',
+                released_at = COALESCE(released_at, @now)
+            WHERE booking_id = @booking_id
+              AND hold_status = 'ACTIVE';
+
+            INSERT INTO dbo.tickets (
+                ticket_code, booking_seat_id, ticket_status_id, qr_token_hash, issued_at
+            )
+            SELECT
+                'TKT-' + CONVERT(VARCHAR(36), NEWID()),
+                bs.booking_seat_id,
+                @issued_ticket_status_id,
+                CONVERT(VARCHAR(128), HASHBYTES('SHA2_256', CONVERT(VARCHAR(36), NEWID())), 2),
+                @now
+            FROM dbo.booking_seats bs
+            WHERE bs.booking_id = @booking_id
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbo.tickets t WHERE t.booking_seat_id = bs.booking_seat_id
+              );
+
+            IF @fnb_order_id IS NOT NULL
+            BEGIN
+                EXEC dbo.usp_fnb_reserve_stock @fnb_order_id, NULL;
+                UPDATE dbo.fnb_orders
+                SET order_status = 'PAID', updated_at = @now_utc
+                WHERE fnb_order_id = @fnb_order_id AND order_status = 'PENDING';
+            END;
+
+            DECLARE @audit_json NVARCHAR(MAX);
+            SELECT @audit_json = (
+                SELECT 'POINTS' AS method,
+                       @points_required AS points_redeemed,
+                       @now AS paid_at
+                FOR JSON PATH, WITHOUT_ARRAY_WRAPPER
+            );
+
+            INSERT INTO dbo.booking_audit_logs (booking_id, actor_user_id, actor_type, action_code, new_values)
+            VALUES (@booking_id, @user_id, 'CUSTOMER', 'PAYMENT_SUCCESS', @audit_json);
+
+            COMMIT TRANSACTION;
+        END
+        ELSE IF @@TRANCOUNT > 0
+        BEGIN
+            COMMIT TRANSACTION;
+        END;
+
+        SELECT
+            CONVERT(varchar(20), b.booking_id) AS id,
+            b.booking_code AS code,
+            st.status_code AS status,
+            CONVERT(varchar(20), b.showtime_id) AS showtimeId,
+            CONVERT(varchar(20), b.branch_id) AS branchId,
+            CONVERT(varchar(20), s.auditorium_id) AS auditoriumId,
+            b.subtotal_amount AS subtotalAmount,
+            b.discount_amount AS discountAmount,
+            b.total_amount AS totalAmount,
+            b.currency_code AS currencyCode,
+            b.expires_at AS expiresAt,
+            b.created_at AS createdAt,
+            s.start_at AS startAt,
+            s.end_at AS endAt,
+            br.branch_name AS branchName,
+            a.auditorium_name AS auditoriumName,
+            f.format_name AS formatName,
+            m.title AS movieTitle,
+            m.slug AS movieSlug,
+            poster.media_url AS posterImage,
+            rating.rating_code AS ratingCode,
+            u.full_name AS customerName,
+            u.email AS customerEmail,
+            COALESCE(pay_method.method_code, 'POINTS') AS paymentMethod
+        FROM dbo.bookings b
+        JOIN dbo.booking_statuses st ON st.booking_status_id = b.booking_status_id
+        JOIN dbo.showtimes s ON s.showtime_id = b.showtime_id
+        JOIN dbo.branches br ON br.branch_id = b.branch_id
+        JOIN dbo.auditoriums a ON a.auditorium_id = s.auditorium_id
+        JOIN dbo.movie_versions mv ON mv.movie_version_id = s.movie_version_id
+        JOIN dbo.movies m ON m.movie_id = mv.movie_id
+        JOIN dbo.screening_formats f ON f.format_id = mv.format_id
+        LEFT JOIN dbo.users u ON u.user_id = b.user_id
+        OUTER APPLY (
+            SELECT TOP (1) mm.media_url
+            FROM dbo.movie_media mm
+            WHERE mm.movie_id = m.movie_id AND mm.media_type = 'POSTER'
+            ORDER BY mm.is_primary DESC, mm.display_order, mm.media_id
+        ) poster
+        OUTER APPLY (
+            SELECT TOP (1) r.rating_code
+            FROM dbo.movie_content_ratings r
+            WHERE r.movie_id = m.movie_id
+            ORDER BY CASE WHEN r.country_code = 'VN' THEN 0 ELSE 1 END, r.movie_content_rating_id
+        ) rating
+        OUTER APPLY (
+            SELECT TOP (1) pm.method_code
+            FROM dbo.payment_transactions ptx
+            JOIN dbo.payment_methods pm ON pm.payment_method_id = ptx.payment_method_id
+            WHERE ptx.booking_id = b.booking_id
+            ORDER BY ptx.payment_transaction_id DESC
+        ) pay_method
+        WHERE b.booking_id = @booking_id;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END
+GO
+
+
+CREATE PROCEDURE dbo.usp_loyalty_get
+    @user_id BIGINT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @user_id IS NULL
+        THROW 52800, N'Yêu cầu user_id hợp lệ.', 1;
+
+    SELECT balance_points AS balancePoints,
+           lifetime_earned_points AS lifetimeEarned,
+           lifetime_redeemed_points AS lifetimeRedeemed
+    FROM dbo.loyalty_accounts
+    WHERE user_id = @user_id;
+
+    SELECT l.change_type AS changeType,
+           l.points_delta AS points,
+           l.reference_code AS referenceCode,
+           b.booking_code AS bookingCode,
+           (
+               SELECT SUM(l2.points_delta)
+               FROM dbo.loyalty_ledger l2
+               WHERE l2.user_id = l.user_id AND l2.ledger_id <= l.ledger_id
+           ) AS balanceAfter,
+           l.created_at AS createdAt
+    FROM (
+        SELECT TOP (20) ledger_id, user_id, change_type, points_delta, booking_id, reference_code, created_at
+        FROM dbo.loyalty_ledger
+        WHERE user_id = @user_id
+        ORDER BY ledger_id DESC
+    ) l
+    LEFT JOIN dbo.bookings b ON b.booking_id = l.booking_id
+    ORDER BY l.ledger_id DESC;
 END
 GO

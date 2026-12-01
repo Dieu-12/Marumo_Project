@@ -409,8 +409,8 @@ DEALLOCATE plan_cursor;
 
 INSERT INTO dbo.showtime_seats (auditorium_id, showtime_id, seat_id, seat_status, base_price, final_price)
 SELECT st.auditorium_id, st.showtime_id, s.seat_id, 'AVAILABLE',
-       st.base_ticket_price + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END,
-       st.base_ticket_price + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END
+       st.base_ticket_price,
+       st.base_ticket_price
 FROM dbo.showtimes st
 JOIN dbo.seats s ON s.auditorium_id = st.auditorium_id
 JOIN dbo.seat_types stp ON stp.seat_type_id = s.seat_type_id
