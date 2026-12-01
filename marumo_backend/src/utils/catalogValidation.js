@@ -161,7 +161,7 @@ export function parsePublicShowtimeQuery(query) {
 const MAX_SMALL_ID = 32767;
 const MAX_INT_ID = 2147483647;
 const VERSION_FIELDS = ['versionCode', 'versionName', 'audioLanguageId', 'subtitleLanguageId', 'formatId', 'isOriginalAudio', 'isActive'];
-const SHOWTIME_FIELDS = ['showtimeCode', 'branchId', 'auditoriumId', 'movieVersionId', 'startAt', 'endAt', 'baseTicketPrice', 'preparationMinutes', 'cleanupMinutes', 'status', 'salesOpenAt', 'salesCloseAt'];
+const SHOWTIME_FIELDS = ['screeningTypeCode', 'showtimeCode', 'branchId', 'auditoriumId', 'movieVersionId', 'startAt', 'endAt', 'baseTicketPrice', 'preparationMinutes', 'cleanupMinutes', 'status', 'salesOpenAt', 'salesCloseAt'];
 
 function smallId(value, key) {
   if (!Number.isInteger(value) || value < 1 || value > MAX_SMALL_ID) throw invalid(`${key} must be an integer from 1 to ${MAX_SMALL_ID}.`);
@@ -228,6 +228,8 @@ export function parseShowtimeInput(body) {
   }
   if (Math.round(body.baseTicketPrice * 100) !== body.baseTicketPrice * 100) throw invalid('baseTicketPrice must have at most two decimal places.');
   showtime.baseTicketPrice = body.baseTicketPrice;
+  if (body.screeningTypeCode !== undefined && !['REGULAR', 'EARLY_RELEASE', 'SNEAK_SHOW', 'SPECIAL_EVENT'].includes(body.screeningTypeCode)) throw invalid('screeningTypeCode is invalid.');
+  showtime.screeningTypeCode = body.screeningTypeCode ?? 'REGULAR';
   for (const key of ['preparationMinutes', 'cleanupMinutes']) {
     if (key in body) {
       if (!Number.isInteger(body[key]) || body[key] < 0 || body[key] > 180) throw invalid(`${key} must be an integer from 0 to 180.`);
@@ -248,12 +250,16 @@ export function parseShowtimeInput(body) {
   return showtime;
 }
 
-const SHOWTIME_PATCH_FIELDS = ['startAt', 'endAt', 'preparationMinutes', 'cleanupMinutes', 'baseTicketPrice', 'status', 'salesOpenAt', 'salesCloseAt'];
+const SHOWTIME_PATCH_FIELDS = ['screeningTypeCode', 'startAt', 'endAt', 'preparationMinutes', 'cleanupMinutes', 'baseTicketPrice', 'status', 'salesOpenAt', 'salesCloseAt'];
 
 export function parseShowtimePatchInput(body) {
   const keys = objectFields(body, SHOWTIME_PATCH_FIELDS);
   if (keys.length === 0) throw invalid('At least one showtime field must be provided.');
   const patch = {};
+  if ('screeningTypeCode' in body) {
+    if (!['REGULAR', 'EARLY_RELEASE', 'SNEAK_SHOW', 'SPECIAL_EVENT'].includes(body.screeningTypeCode)) throw invalid('screeningTypeCode is invalid.');
+    patch.screeningTypeCode = body.screeningTypeCode;
+  }
   if ('startAt' in body) patch.startAt = stamp(body.startAt, 'startAt');
   if ('endAt' in body) patch.endAt = stamp(body.endAt, 'endAt');
   if (patch.startAt && patch.endAt && patch.endAt <= patch.startAt) throw invalid('endAt must be after startAt.');

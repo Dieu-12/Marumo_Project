@@ -202,7 +202,8 @@ export function createSqlAdminReportRepository(pool) {
 
   async function readActivities(userId, at, { branchId, isGlobal }) {
     const req = request(userId, at).input('isGlobal', sql.Bit, isGlobal).input('branchId', sql.BigInt, branchId);
-    const result = await req.query(`SELECT TOP (5) a.action_code AS actionCode, a.entity_type AS entityType,
+    const result = await req.query(`SELECT TOP (5) CONVERT(varchar(20), a.audit_log_id) AS id,
+        a.action_code AS actionCode, a.entity_type AS entityType,
         a.entity_id AS entityId, u.email AS actorEmail, a.created_at AS createdAt,
         CONVERT(varchar(20), a.branch_id) AS branchId
       FROM dbo.audit_logs a
@@ -213,6 +214,7 @@ export function createSqlAdminReportRepository(pool) {
         AND (@branchId IS NULL OR a.branch_id = @branchId)
       ORDER BY a.audit_log_id DESC;`);
     return result.recordset.map((row) => ({
+      id: row.id,
       actionCode: row.actionCode,
       entityType: row.entityType,
       entityId: row.entityId,

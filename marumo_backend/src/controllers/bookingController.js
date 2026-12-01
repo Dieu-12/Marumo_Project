@@ -1,5 +1,5 @@
 import { HttpError } from '../utils/validation.js';
-import { parseBookingId, parseBookingCode, parseBookingInput, parsePaymentInput } from '../utils/bookingValidation.js';
+import { parseBookingId, parseBookingCode, parseBookingInput, parseBookingQuoteInput, parsePaymentInput } from '../utils/bookingValidation.js';
 import { parseShowtimeId } from '../utils/catalogValidation.js';
 import { createBookingService } from '../services/bookingService.js';
 
@@ -10,6 +10,10 @@ function clientIp(req) {
 export function createBookingController(repository, { now = Date.now, payment } = {}) {
   const service = createBookingService(repository, { now, payment });
   return {
+    async quote(req, res) {
+      const quote = await service.quoteTicketPricing(parseBookingQuoteInput(req.body), req.session);
+      res.status(200).json({ quote });
+    },
     async list(req, res) {
       const bookings = await service.listBookings(req.session.userId);
       res.status(200).json({ bookings });

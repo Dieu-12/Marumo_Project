@@ -13,6 +13,7 @@ export function createBookingRouter(repository, { now = Date.now, allowedOrigins
   router.get('/', requireSession, controller.list);
   router.get('/code/:bookingCode', requireSession, controller.detailByCode);
   router.get('/showtimes/:showtimeId/fnb', requireSession, controller.showtimeFnb);
+  router.post('/quote', requireSession, requireWriteProof, controller.quote);
   router.post('/', requireSession, requireWriteProof, controller.create);
   router.post('/:bookingId/payment', requireSession, requireWriteProof, controller.pay);
   router.get('/:bookingId', requireSession, controller.detail);

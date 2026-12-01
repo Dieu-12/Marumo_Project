@@ -351,8 +351,8 @@ export function DashboardPage() {
                 </div>
               </div>
               <div className="activity-list">
-                {summary.activities.map((activity) => (
-                  <div key={`${activity.actionCode}-${activity.entityId ?? ''}-${activity.createdAt}`} className="activity-item">
+                {summary.activities.map((activity, index) => (
+                  <div key={activity.id ?? `${activity.actionCode}-${activity.entityType}-${activity.entityId ?? ''}-${activity.createdAt}-${index}`} className="activity-item">
                     <div className="activity-icon activity-icon--booking">
                       <Ticket size={15} aria-hidden="true" />
                     </div>

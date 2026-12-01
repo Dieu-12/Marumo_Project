@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { readSqlTicketQuote } from './ticketPricingRepository.js';
 import sql from 'mssql';
 import { HttpError } from '../utils/validation.js';
 import { memoryStamp, publicShowtime } from './catalogRepository.js';
@@ -76,6 +77,7 @@ const BOOKING_SEAT_SELECT = `SELECT
     seat_type.type_code AS typeCode,
     seat_type.type_name AS typeName,
     seat_type.seat_unit_count AS unitCount,
+    bs.pricing_snapshot AS pricingSnapshot,
     bs.seat_price AS price,
     bs.discount_amount AS discountAmount,
     bs.final_price AS finalPrice,
@@ -216,6 +218,7 @@ function mapBookingSeat(row) {
     typeCode: row.typeCode,
     typeName: row.typeName,
     unitCount: row.unitCount,
+    pricingSnapshot: row.pricingSnapshot ? JSON.parse(row.pricingSnapshot) : null,
     price: Number(row.price),
     discountAmount: Number(row.discountAmount),
     finalPrice: Number(row.finalPrice),
@@ -256,6 +259,11 @@ function mapBookingRow(row, seats, fnbOrder = null) {
     customerEmail: row.customerEmail ?? null,
     paymentMethod: row.paymentMethod ?? null,
     seats,
+    pricing: seats.some((seat) => seat.pricingSnapshot) ? {
+      currency: row.currencyCode,
+      items: seats.filter((seat) => seat.pricingSnapshot?.charged !== false).map((seat) => seat.pricingSnapshot),
+      totalBeforeDiscount: Number(row.subtotalAmount), totalDiscount: Number(row.discountAmount), totalAmount: Number(row.totalAmount),
+    } : null,
     fnbOrder,
   };
 }
@@ -496,7 +504,7 @@ export function createSqlBookingRepository(pool) {
     return mapBookingRow(bookingRow, bookingSeatRows.map(mapBookingSeat), fnbOrder);
   }
 
-  async function createBooking({ userId, sessionId, showtimeId, seatIds, items = [], promoCode = null, requestId }, at) {
+  async function createBooking({ userId, sessionId, showtimeId, seatIds, items = [], promoCode = null, requestId, quoteToken }, at) {
     await releaseExpiredForShowtime(() => pool.request(), showtimeId, at);
     const requestCode = requestId ? requestBookingCode(userId, requestId) : null;
     const tx = new sql.Transaction(pool);
@@ -519,31 +527,11 @@ export function createSqlBookingRepository(pool) {
         if (attempt === BOOKING_CODE_ATTEMPTS - 1) throw new Error('Booking code could not be generated.');
         bookingCode = generateBookingCode();
       }
-      const showtimeResult = await run()
-        .input('showtimeId', sql.BigInt, showtimeId)
-        .input('showtimeNow', sql.DateTime2, new Date(at))
-        .query(`SELECT CONVERT(varchar(20), s.showtime_id) AS id, CONVERT(varchar(20), s.branch_id) AS branchId,
-            CONVERT(varchar(20), s.auditorium_id) AS auditoriumId,
-            CASE WHEN ${bookableShowtimeSql('@showtimeNow')}
-            THEN 1 ELSE 0 END AS bookable
-          FROM dbo.showtimes s WITH (UPDLOCK, HOLDLOCK)
-          JOIN dbo.showtime_statuses st ON st.status_id = s.status_id
-          WHERE s.showtime_id = @showtimeId;`);
-      const showtime = showtimeResult.recordset[0];
-      if (!showtime) throw showtimeNotFound();
-      if (showtime.bookable !== 1) throw showtimeNotBookable();
-      const seatPlaceholders = seatIds.map((_, index) => `@seat${index}`).join(', ');
-      const seatRequest = run().input('showtimeId', sql.BigInt, showtimeId);
-      seatIds.forEach((id, index) => seatRequest.input(`seat${index}`, sql.BigInt, id));
-      const seatResult = await seatRequest.query(`SELECT CONVERT(varchar(20), ss.showtime_seat_id) AS showtimeSeatId,
-          CONVERT(varchar(20), ss.seat_id) AS seatId, s.seat_code AS code, ss.seat_status AS status, ss.final_price AS finalPrice
-        FROM dbo.showtime_seats ss WITH (UPDLOCK, HOLDLOCK)
-        JOIN dbo.seats s ON s.seat_id = ss.seat_id
-        WHERE ss.showtime_id = @showtimeId AND ss.showtime_seat_id IN (${seatPlaceholders});`);
-      const seats = seatResult.recordset;
-      if (seats.length !== seatIds.length) throw invalid('seatIds reference seats that do not belong to this showtime.');
-      const takenSeats = seats.filter((seat) => seat.status !== 'AVAILABLE').map((seat) => seat.code);
-      if (takenSeats.length > 0) throw seatUnavailable(takenSeats);
+      const { quote, context } = await readSqlTicketQuote(run, { showtimeId, seatIds, items, promoCode, userId }, at, { lock: true });
+      if (quoteToken !== quote.quoteToken) throw new HttpError(409, 'PRICE_CHANGED', 'Ticket prices changed. Request a new quote and confirm it before booking.');
+      const showtime = context.showtime;
+      const seats = context.seats.filter((seat) => seatIds.includes(seat.showtimeSeatId));
+      const seatPlaceholders = seatIds.map((_, index) => '@seat' + index).join(', ');
       const holdMinutes = Number((await run()
         .input('branchId', sql.BigInt, showtime.branchId)
         .query(`SELECT CASE WHEN bs.branch_setting_id IS NULL THEN TRY_CONVERT(INT, ss.setting_value)
@@ -554,7 +542,7 @@ export function createSqlBookingRepository(pool) {
       if (!Number.isInteger(holdMinutes) || holdMinutes < 1 || holdMinutes > MAX_HOLD_MINUTES) {
         throw new Error('BOOKING_HOLD_MINUTES setting is invalid.');
       }
-      const subtotalAmount = Math.round(seats.reduce((sum, seat) => sum + Number(seat.finalPrice), 0) * 100) / 100;
+      const subtotalAmount = quote.totalBeforeDiscount;
       const expiresAt = saigonWall(at + holdMinutes * 60000);
       const inserted = await run()
         .input('bookingCode', sql.VarChar(40), bookingCode)
@@ -577,11 +565,19 @@ export function createSqlBookingRepository(pool) {
       if (updated.rowsAffected[0] !== seatIds.length) throw seatUnavailable(seats.map((seat) => seat.code));
       const bookingSeatRequest = run().input('bookingId', sql.BigInt, bookingId).input('showtimeId', sql.BigInt, showtimeId);
       seats.forEach((seat, index) => {
-        bookingSeatRequest.input(`seatId${index}`, sql.BigInt, seat.showtimeSeatId);
-        bookingSeatRequest.input(`price${index}`, sql.Decimal(12, 2), Number(seat.finalPrice));
+        const item = quote.items.find((line) => line.seatIds.includes(seat.showtimeSeatId));
+        if (!item) throw new Error('Pricing result is missing a selected seat.');
+        const charged = item.seatIds[0] === seat.showtimeSeatId;
+        const snapshot = { ...item, charged, currency: quote.currency, ruleReferences: quote.ruleReferences,
+          promotion: quote.promotion, calculatedAt: quote.calculatedAt, quoteToken: quote.quoteToken };
+        bookingSeatRequest.input('seatId' + index, sql.BigInt, seat.showtimeSeatId);
+        bookingSeatRequest.input('price' + index, sql.Decimal(12, 2), charged ? item.pricing.finalPrice + item.pricing.discountAmount : 0);
+        bookingSeatRequest.input('discount' + index, sql.Decimal(12, 2), charged ? item.pricing.discountAmount : 0);
+        bookingSeatRequest.input('final' + index, sql.Decimal(12, 2), charged ? item.pricing.finalPrice : 0);
+        bookingSeatRequest.input('snapshot' + index, sql.NVarChar(sql.MAX), JSON.stringify(snapshot));
       });
-      await bookingSeatRequest.query(`INSERT INTO dbo.booking_seats (booking_id, showtime_id, showtime_seat_id, seat_price, discount_amount, final_price)
-        VALUES ${seats.map((_, index) => `(@bookingId, @showtimeId, @seatId${index}, @price${index}, 0, @price${index})`).join(', ')};`);
+      await bookingSeatRequest.query(`INSERT INTO dbo.booking_seats (booking_id, showtime_id, showtime_seat_id, seat_price, discount_amount, final_price, pricing_snapshot)
+        VALUES ${seats.map((_, index) => '(@bookingId, @showtimeId, @seatId' + index + ', @price' + index + ', @discount' + index + ', @final' + index + ', @snapshot' + index + ')').join(', ')};`);
       let fnbOrderId = null;
       if (items.length > 0) {
         const lines = new sql.Table('dbo.fnb_order_lines');
@@ -611,6 +607,9 @@ export function createSqlBookingRepository(pool) {
           .execute('dbo.usp_booking_apply_promo');
       }
       const booking = await readBookingSnapshot(run, bookingId);
+      if (booking.totalAmount !== quote.totalAmount || booking.discountAmount !== quote.totalDiscount) {
+        throw new HttpError(409, 'PRICE_CHANGED', 'The promotion or ticket total changed. Request a new quote.');
+      }
       await tx.commit();
       return booking;
     } catch (error) {
@@ -691,6 +690,10 @@ export function createSqlBookingRepository(pool) {
   }
 
   return {
+    async quoteTicketPricing(input, at = Date.now()) {
+      await releaseExpiredForShowtime(() => pool.request(), input.showtimeId, at);
+      return (await readSqlTicketQuote(() => pool.request(), input, at, { preview: input.preview === true })).quote;
+    },
     getShowtimeFnb,
     async releaseExpiredShowtimeBookings({ showtimeId }, at) {
       await releaseExpiredForShowtime(() => pool.request(), showtimeId, at);

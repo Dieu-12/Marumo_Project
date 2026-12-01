@@ -12,6 +12,7 @@ import { createSqlAdminPromotionRepository, createSqlPublicPromotionRepository }
 import { createSqlAdminReportRepository } from './adminReportRepository.js';
 import { createSqlAdminSettingsRepository } from './adminSettingsRepository.js';
 import { createSqlCinemaRepository } from './cinemaRepository.js';
+import { createSqlAdminPricingRepository } from './adminPricingRepository.js';
 
 function toMs(value) {
   return value === null || value === undefined ? null : new Date(value).getTime();
@@ -68,6 +69,7 @@ export function createMemoryRepository(name) {
     ...createMemoryPaymentRepository(bookingRepository),
     ...createMemoryLoyaltyRepository(bookingRepository),
     name,
+    async hasPricingPermission() { return false; },
     async hasGlobalPermission(_userId, _permission) {
       return false;
     },
@@ -355,6 +357,7 @@ export function createSqlRepository(pool) {
     ...createSqlPublicPromotionRepository(pool),
     ...createSqlAdminReportRepository(pool),
     ...createSqlAdminSettingsRepository(pool),
+    ...createSqlAdminPricingRepository(pool),
     ...createSqlCinemaRepository(pool),
     async hasGlobalPermission(userId, permission) {
       const result = await pool.request()

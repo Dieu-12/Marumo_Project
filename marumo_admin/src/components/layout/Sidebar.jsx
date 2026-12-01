@@ -28,6 +28,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/cinemas', labelKey: 'sidebar.item.cinemas', icon: Building2 },
       { to: '/movies', labelKey: 'sidebar.item.movies', icon: Film },
+      { to: '/pricing', labelKey: 'sidebar.item.pricing', icon: Tag },
       { to: '/showtimes', labelKey: 'sidebar.item.showtimes', icon: CalendarClock },
       { to: '/bookings', labelKey: 'sidebar.item.bookings', icon: Ticket },
     ],
@@ -105,7 +106,7 @@ export function Sidebar({
           {NAV_GROUPS.map((group) => (
             <div key={group.labelKey} className="sidebar-group">
               <div className="sidebar-group-label">{t(group.labelKey)}</div>
-              {group.items.filter((item) => (item.to !== '/' || canReadReports) && (item.to !== '/reports' || canReadReports) && (item.to !== '/cinemas' || canReadCinemas) && (item.to !== '/showtimes' || hasPermission('showtime.create')) && (item.to !== '/movies' || canReadMovies) && (item.to !== '/bookings' || canReadBookings) && (item.to !== '/users' || canReadUsers) && (item.to !== '/managers' || canReadManagers) && (item.to !== '/promotions' || canReadPromotions) && (item.to !== '/settings' || canReadSettings)).map((item) => {
+              {group.items.filter((item) => (item.to !== '/' || canReadReports) && (item.to !== '/reports' || canReadReports) && (item.to !== '/cinemas' || canReadCinemas) && (item.to !== '/showtimes' || hasPermission('showtime.create')) && (item.to !== '/pricing' || hasPermission('showtime.create')) && (item.to !== '/movies' || canReadMovies) && (item.to !== '/bookings' || canReadBookings) && (item.to !== '/users' || canReadUsers) && (item.to !== '/managers' || canReadManagers) && (item.to !== '/promotions' || canReadPromotions) && (item.to !== '/settings' || canReadSettings)).map((item) => {
                 const Icon = item.icon;
                 const label = t(item.labelKey);
                 return (

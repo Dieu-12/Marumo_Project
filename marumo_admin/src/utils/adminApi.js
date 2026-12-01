@@ -277,14 +277,15 @@ function parseReportTotals(value, withAverage) {
 function parseReportActivities(value) {
   if (!Array.isArray(value)) throw taggedError('api.invalidReport');
   return value.map((row) => {
-    if (!row || typeof row.actionCode !== 'string' || !row.actionCode || typeof row.entityType !== 'string' || !row.entityType
+    if (!row || (row.id !== undefined && row.id !== null && !isBigintString(row.id))
+      || typeof row.actionCode !== 'string' || !row.actionCode || typeof row.entityType !== 'string' || !row.entityType
       || (row.entityId !== null && typeof row.entityId !== 'string')
       || (row.actorEmail !== null && typeof row.actorEmail !== 'string')
       || (row.branchId !== null && !isBigintString(row.branchId))
       || !(typeof row.createdAt === 'string' && (UTC_ISO.test(row.createdAt) || OFFSET_ISO.test(row.createdAt)))) {
       throw taggedError('api.invalidReport');
     }
-    return { actionCode: row.actionCode, entityType: row.entityType, entityId: row.entityId, actorEmail: row.actorEmail, branchId: row.branchId, createdAt: row.createdAt };
+    return { id: row.id ?? null, actionCode: row.actionCode, entityType: row.entityType, entityId: row.entityId, actorEmail: row.actorEmail, branchId: row.branchId, createdAt: row.createdAt };
   });
 }
 

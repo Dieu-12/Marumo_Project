@@ -23,6 +23,7 @@ const ROUTE_TITLE_KEYS = {
   '/cinemas': 'routes.cinemas',
   '/movies': 'routes.movies',
   '/showtimes': 'routes.showtimes',
+  '/pricing': 'routes.pricing',
   '/bookings': 'routes.bookings',
   '/users': 'routes.users',
   '/managers': 'routes.managers',

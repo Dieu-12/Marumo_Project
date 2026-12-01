@@ -7,6 +7,7 @@ import { createAuthRouter } from './routes/authRoutes.js';
 import { createCatalogRouter } from './routes/catalogRoutes.js';
 import { createPublicCatalogRouter } from './routes/publicCatalogRoutes.js';
 import { createBookingRouter } from './routes/bookingRoutes.js';
+import { createAdminPricingRouter } from './routes/adminPricingRoutes.js';
 import { createAdminBookingRouter } from './routes/adminBookingRoutes.js';
 import { createAdminUserRouter } from './routes/adminUserRoutes.js';
 import { createAdminStaffRouter } from './routes/adminStaffRoutes.js';
@@ -49,6 +50,7 @@ export async function createApp(options) {
   app.use('/admin/promotions', createAdminPromotionRouter(repository, authOptions));
   app.use('/admin/reports', createAdminReportRouter(repository, authOptions));
   app.use('/admin/settings', createAdminSettingsRouter(repository, authOptions));
+  app.use('/admin/pricing', createAdminPricingRouter(repository, authOptions));
   app.use('/admin', createCatalogRouter(repository, authOptions));
   app.use('/catalog', createPublicCatalogRouter(repository, { ...options, sessionTokens: authOptions.sessionTokens }));
   app.use('/bookings', createBookingRouter(repository, authOptions));

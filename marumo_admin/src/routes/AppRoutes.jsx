@@ -12,6 +12,7 @@ import { DashboardPage } from '../pages/Dashboard/DashboardPage.jsx';
 import { ManagersPage } from '../pages/Managers/ManagersPage.jsx';
 import { MovieDetailPage } from '../pages/Movies/MovieDetailPage.jsx';
 import { MoviesPage } from '../pages/Movies/MoviesPage.jsx';
+import { PricingPage } from '../pages/Pricing/PricingPage.jsx';
 import { PromotionsPage } from '../pages/Promotions/PromotionsPage.jsx';
 import { ReportsPage } from '../pages/Reports/ReportsPage.jsx';
 import { SettingsPage } from '../pages/Settings/SettingsPage.jsx';
@@ -55,6 +56,7 @@ export function AppRoutes() {
         <Route path="/cinemas/:branchId" element={<PermissionRoute allowed={canReadCinemas}><CinemaDetailPage /></PermissionRoute>} />
         <Route path="/movies" element={<PermissionRoute allowed={canReadMovies}><MoviesPage /></PermissionRoute>} />
         <Route path="/movies/:movieId" element={<PermissionRoute allowed={canReadMovies}><MovieDetailPage /></PermissionRoute>} />
+        <Route path="/pricing" element={<PermissionRoute allowed={canCreateShowtimes}><PricingPage /></PermissionRoute>} />
         <Route path="/showtimes" element={<PermissionRoute allowed={canCreateShowtimes}><ShowtimesPage /></PermissionRoute>} />
         <Route path="/showtimes/:showtimeId" element={<PermissionRoute allowed={canCreateShowtimes}><ShowtimeDetailPage /></PermissionRoute>} />
         <Route path="/bookings" element={<PermissionRoute allowed={canReadBookings}><BookingsPage /></PermissionRoute>} />

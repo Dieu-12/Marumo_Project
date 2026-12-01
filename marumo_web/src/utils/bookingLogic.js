@@ -1,72 +1,9 @@
 import { CINEMAS, CONCESSIONS, DATES, MOVIES, SHOWTIMES } from '../data/cinemaData.js';
 
-const ROWS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-const COLS = 12;
-
-function hashString(str) {
-  let hash = 2166136261;
-  for (let i = 0; i < str.length; i += 1) {
-    hash ^= str.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
-export function generateSeatMap(showtimeId, basePrice = 95000) {
-  const seed = hashString(String(showtimeId || 'default'));
-  const rows = [];
-
-  for (let rIdx = 0; rIdx < ROWS.length; rIdx += 1) {
-    const rowLetter = ROWS[rIdx];
-    const seats = [];
-    const isCoupleRow = rowLetter === 'H';
-    const isVipRow = rIdx >= 3 && rIdx <= 6;
-
-    for (let c = 1; c <= COLS; c += 1) {
-      if (isCoupleRow && c % 2 === 0) {
-
-        continue;
-      }
-
-      const id = isCoupleRow ? `${rowLetter}${c}-${c + 1}` : `${rowLetter}${c}`;
-      const type = isCoupleRow ? 'couple' : isVipRow ? 'vip' : 'standard';
-
-      let price = basePrice;
-      if (type === 'vip') {
-        price = basePrice + 25000;
-      } else if (type === 'couple') {
-        price = basePrice * 2 + 20000;
-      }
-
-
-      const seatHash = hashString(`${seed}:${id}`);
-      const threshold = isVipRow && c >= 4 && c <= 9 ? 30 : 18;
-      const isOccupied = seatHash % 100 < threshold;
-
-      seats.push({
-        id,
-        row: rowLetter,
-        number: c,
-        type,
-        price,
-        isOccupied,
-      });
-    }
-
-    rows.push({
-      row: rowLetter,
-      isCoupleRow,
-      seats,
-    });
-  }
-
-  return rows;
-}
-
 export function validateSeatSelection(seatRows, selectedSeatIds) {
   const selectedIds = new Set(selectedSeatIds);
   const cells = seatRows.flatMap(({ seats }, row) => seats.flatMap((seat) => (
-    Array.from({ length: seat.type === 'couple' ? 2 : 1 }, (_, offset) => ({
+    Array.from({ length: seat.pairGroupId ? 1 : (seat.type === 'couple' ? 2 : 1) }, (_, offset) => ({
       id: seat.id,
       row,
       column: seat.number + offset,

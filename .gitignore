@@ -5,6 +5,10 @@
 !/marumo_admin/
 !/marumo_web/
 !/marumo_backend/
+!/docs/
+/docs/*
+!/docs/PLAN.md
+!/docs/TASKS.md
 node_modules/
 .npm-cache/
 build/

@@ -20,9 +20,16 @@ export function toSeatRows(seats = []) {
       id: seat.code,
       showtimeSeatId: seat.id,
       number: seat.columnPosition ?? seat.seatNumber - 1,
-      type: seat.typeCode === 'PREMIUM' ? 'vip' : seat.typeCode === 'COUPLE' ? 'couple' : 'standard',
+      type: ['PREMIUM', 'VIP'].includes(seat.typeCode) ? 'vip' : ['COUPLE', 'SWEETBOX'].includes(seat.typeCode) ? 'couple' : ['WHEELCHAIR', 'WHEELCHAIR_SPACE'].includes(seat.typeCode) ? 'wheelchair' : seat.typeCode === 'ACCESSIBLE_COMPANION' ? 'companion' : 'standard',
+      typeCode: seat.typeCode,
+      unitCount: seat.unitCount ?? 1,
+      pairGroupId: seat.pairGroupId ?? null,
+      pairPrice: seat.pairPrice ?? null,
+      pairPricingMode: seat.pairPricingMode ?? null,
+      pricingError: seat.pricingError ?? null,
       price: seat.price,
       isOccupied: seat.status !== 'AVAILABLE',
+      isUnavailable: seat.price === null || seat.price === undefined || !Number.isFinite(Number(seat.price)) || Boolean(seat.pricingError),
     });
   });
   return [...rows.values()]

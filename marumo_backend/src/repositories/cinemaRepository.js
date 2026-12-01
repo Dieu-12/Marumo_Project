@@ -272,8 +272,8 @@ export function createSqlCinemaRepository(pool) {
           ) THEN 'AVAILABLE'
           ELSE ss.seat_status
         END,
-        ss.base_price = sh.base_ticket_price + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END,
-        ss.final_price = sh.base_ticket_price + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END,
+        ss.base_price = sh.base_ticket_price,
+        ss.final_price = sh.base_ticket_price,
         ss.updated_at = SYSUTCDATETIME()
       FROM dbo.showtime_seats ss
       JOIN dbo.showtimes sh ON sh.showtime_id = ss.showtime_id
@@ -300,8 +300,8 @@ export function createSqlCinemaRepository(pool) {
           WHERE u.seat_id = s.seat_id AND u.status = 'ACTIVE'
             AND u.start_at < sh.end_at AND (u.end_at IS NULL OR u.end_at > sh.start_at)
         ) THEN 'UNAVAILABLE' ELSE 'AVAILABLE' END,
-        sh.base_ticket_price + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END,
-        sh.base_ticket_price + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END
+        sh.base_ticket_price,
+        sh.base_ticket_price
       FROM dbo.showtimes sh
       JOIN dbo.showtime_statuses st ON st.status_id = sh.status_id
       JOIN dbo.seats s ON s.auditorium_id = sh.auditorium_id

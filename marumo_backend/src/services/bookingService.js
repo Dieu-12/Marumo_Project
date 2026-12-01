@@ -2,6 +2,9 @@ import { buildPaymentUrl, vnpayTimestamp } from './vnpay.js';
 
 export function createBookingService(repository, { now = Date.now, payment } = {}) {
   return {
+    async quoteTicketPricing(input, session) {
+      return repository.quoteTicketPricing({ ...input, userId: session.userId }, now());
+    },
     async listBookings(userId) {
       return repository.listBookings({ userId }, now());
     },

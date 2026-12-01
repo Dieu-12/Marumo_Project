@@ -52,8 +52,8 @@ function fnbLine(value, index) {
   return { branchProductId: null, comboId: bigIntId(value.comboId, `items[${index}].comboId`), quantity: value.quantity };
 }
 
-export function parseBookingInput(body) {
-  objectFields(body, ['showtimeId', 'seatIds', 'items', 'promoCode', 'requestId']);
+export function parseBookingInput(body, { requireQuote = true } = {}) {
+  objectFields(body, ['showtimeId', 'seatIds', 'items', 'promoCode', 'requestId', 'quoteToken']);
   const showtimeId = parseShowtimeId(body.showtimeId);
   if (!Array.isArray(body.seatIds) || body.seatIds.length < 1 || body.seatIds.length > MAX_BOOKING_SEATS) {
     throw invalid(`seatIds must be an array of 1 to ${MAX_BOOKING_SEATS} seat IDs.`);
@@ -81,7 +81,19 @@ export function parseBookingInput(body) {
     }
     requestId = body.requestId.toLowerCase();
   }
-  return { showtimeId, seatIds, items, promoCode, requestId };
+  let quoteToken;
+  if (requireQuote || body.quoteToken !== undefined) {
+    if (typeof body.quoteToken !== 'string' || !/^[a-f0-9]{64}$/.test(body.quoteToken)) {
+      throw invalid('A valid quoteToken from the pricing quote endpoint is required.');
+    }
+    quoteToken = body.quoteToken;
+  }
+  return { showtimeId, seatIds, items, promoCode, requestId, quoteToken };
+}
+
+export function parseBookingQuoteInput(body) {
+  objectFields(body, ['showtimeId', 'seatIds', 'items', 'promoCode']);
+  return parseBookingInput(body, { requireQuote: false });
 }
 
 export function parseBookingId(value) {

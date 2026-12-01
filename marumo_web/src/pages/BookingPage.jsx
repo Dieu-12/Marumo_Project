@@ -16,6 +16,8 @@ import {
   bookingPayTotal,
   bookingShowtimeLabels,
   createBooking,
+  bookingQuoteSelectionKey,
+  fetchBookingQuote,
   isBookingOutcomeUnknown,
   payBooking,
   PAYMENT_METHOD_LABELS,
@@ -91,6 +93,9 @@ export default function BookingPage() {
 
   const [selectedSeats, setSelectedSeats] = useState([]);
   const [seatError, setSeatError] = useState('');
+  const [quoteState, setQuoteState] = useState({ key: '', status: 'idle', quote: null, error: '' });
+  const quoteRequestRef = useRef(0);
+  const quoteControllerRef = useRef(null);
   const [fnbCatalog, setFnbCatalog] = useState({ status: 'idle' });
   const [fnbSelection, setFnbaSelection] = useState({});
   const fnbControllerRef = useRef(null);
@@ -251,12 +256,19 @@ export default function BookingPage() {
         fnbFetchedForRef.current = activeShowtimeId;
         fetchFnbCatalog(activeShowtimeId);
       }
-      return cleanup;
+      return () => {
+        cleanup?.();
+        quoteRequestRef.current += 1;
+        quoteControllerRef.current?.abort();
+      };
     },
     [bindHoldClock, bindCheckoutRecovery, movieSlug, activeShowtimeId, fetchFnbCatalog]
   );
 
   const resetSelection = () => {
+    quoteRequestRef.current += 1;
+    quoteControllerRef.current?.abort();
+    setQuoteState({ key: '', status: 'idle', quote: null, error: '' });
     setSelectedSeats([]);
     setSeatError('');
     setFnbaSelection({});
@@ -292,7 +304,7 @@ export default function BookingPage() {
     scrollToTop();
   };
 
-  const handleSeatContinue = () => {
+  const handleSeatContinue = async () => {
     if (seatEntry.status !== 'ready') {
       setSeatError(seatEntry.error || 'Đang tải sơ đồ ghế từ hệ thống. Vui lòng chờ.');
       return;
@@ -304,13 +316,17 @@ export default function BookingPage() {
     }
 
     setSeatError('');
-    setStep(2);
-    scrollToTop();
+    if (await loadQuote()) {
+      setStep(2);
+      scrollToTop();
+    }
   };
 
-  const handleFoodContinue = () => {
-    setStep(3);
-    scrollToTop();
+  const handleFoodContinue = async () => {
+    if (await loadQuote()) {
+      setStep(3);
+      scrollToTop();
+    }
   };
 
   const handleBack = () => {
@@ -336,6 +352,11 @@ export default function BookingPage() {
   };
 
   const handleToggleSeat = (seat) => {
+    if (quoteState.status === 'loading') return;
+    if (seat.isUnavailable || seat.isOccupied) {
+      setSeatError('Vị trí này chưa có giá bán hoặc không còn trống. Vui lòng chọn vị trí khác.');
+      return;
+    }
     setSeatError('');
     const exists = selectedSeats.some((s) => s.id === seat.id);
 
@@ -344,11 +365,19 @@ export default function BookingPage() {
       return;
     }
 
-    setSelectedSeats((prev) => {
-      if (exists) return prev.filter((s) => s.id !== seat.id);
-      if (prev.length >= MAX_SEATS) return prev;
-      return [...prev, seat];
-    });
+    const paired = seat.pairGroupId ? seatRows.flatMap((row) => row.seats).filter((candidate) => candidate.pairGroupId === seat.pairGroupId) : [seat];
+    if (paired.some((candidate) => candidate.isUnavailable || candidate.isOccupied)) {
+      setSeatError('Một vị trí trong cặp không thể đặt. Vui lòng chọn cặp khác.');
+      return;
+    }
+    const pairedIds = new Set(paired.map((candidate) => candidate.id));
+    const next = selectedSeats.filter((candidate) => !pairedIds.has(candidate.id));
+    if (!exists) next.push(...paired);
+    if (next.length > MAX_SEATS) {
+      setSeatError(`Bạn chỉ có thể chọn tối đa ${MAX_SEATS} ghế cho mỗi lần đặt vé.`);
+      return;
+    }
+    setSelectedSeats(next);
   };
 
   const fnbLines = useMemo(() => {
@@ -377,23 +406,56 @@ export default function BookingPage() {
     });
   };
 
-  const totals = useMemo(
-    () => ({
-      ticketSubtotal: selectedSeats.reduce((sum, seat) => sum + Number(seat.price || 0), 0),
-      fnbSubtotal,
-      grandTotal: selectedSeats.reduce((sum, seat) => sum + Number(seat.price || 0), 0) + fnbSubtotal,
-    }),
-    [selectedSeats, fnbSubtotal]
-  );
-
+  const quoteInput = (promoCode = appliedPromoCode) => ({
+    showtimeId: activeShowtimeId,
+    seatIds: selectedSeats.map((seat) => String(seat.showtimeSeatId)),
+    items: fnbLines.map(({ branchProductId, comboId, quantity }) => branchProductId ? { branchProductId, quantity } : { comboId, quantity }),
+    ...(promoCode ? { promoCode } : {}),
+  });
+  const selectionKey = bookingQuoteSelectionKey(quoteInput());
+  const currentQuote = quoteState.status === 'ready' && quoteState.key === selectionKey ? quoteState.quote : null;
+  const displayedPricing = pendingBooking?.pricing ?? currentQuote;
+  const estimatedTicketSubtotal = selectedSeats.reduce((sum, seat) => sum + Number(seat.price ?? 0), 0);
+  const totals = {
+    ticketSubtotal: currentQuote?.totalBeforeDiscount ?? estimatedTicketSubtotal,
+    fnbSubtotal: currentQuote?.fnbSubtotal ?? fnbSubtotal,
+    grandTotal: (currentQuote?.totalAmount ?? estimatedTicketSubtotal) + (currentQuote?.fnbSubtotal ?? fnbSubtotal),
+  };
+  const displayedFnbSubtotal = pendingBooking ? (pendingBooking.fnbOrder?.totalAmount ?? 0) : totals.fnbSubtotal;
+  const displayedFnbCount = pendingBooking
+    ? (pendingBooking.fnbOrder?.items?.reduce((sum, item) => sum + item.quantity, 0) ?? 0)
+    : fnbLines.reduce((sum, line) => sum + line.quantity, 0);
   const pointsLoaded = loyalty.status === 'ready';
   const pointsBalance = loyalty.balancePoints;
   const paymentTotal = pendingBooking ? bookingPayTotal(pendingBooking) : totals.grandTotal;
   const requiredPoints = pointsLoaded ? Math.ceil(paymentTotal / loyalty.rates.redeemVndPerPoint) : null;
 
-  const handleApplyPromo = () => {
-    if (pendingBooking || paymentState !== 'idle') return;
-    setAppliedPromoCode(promoInput.trim().toUpperCase());
+  const loadQuote = async (promoCode = appliedPromoCode) => {
+    if (!activeShowtimeId || selectedSeats.length === 0) return null;
+    const input = quoteInput(promoCode);
+    const key = bookingQuoteSelectionKey(input);
+    const requestId = ++quoteRequestRef.current;
+    quoteControllerRef.current?.abort();
+    const controller = new AbortController();
+    quoteControllerRef.current = controller;
+    setQuoteState((previous) => ({ ...previous, key, status: 'loading', error: '' }));
+    try {
+      const quote = await fetchBookingQuote(input, { signal: controller.signal });
+      if (controller.signal.aborted || requestId !== quoteRequestRef.current) return null;
+      setQuoteState({ key, status: 'ready', quote, error: '' });
+      return quote;
+    } catch (error) {
+      if (controller.signal.aborted || requestId !== quoteRequestRef.current) return null;
+      setQuoteState({ key, status: 'error', quote: null, error: bookingErrorMessage(error) });
+      return null;
+    }
+  };
+
+  const handleApplyPromo = async () => {
+    if (pendingBooking || paymentState !== 'idle' || quoteState.status === 'loading') return;
+    const code = promoInput.trim().toUpperCase();
+    const quote = await loadQuote(code);
+    if (quote) setAppliedPromoCode(code);
   };
 
   const confirmPaidBooking = (booking) => {
@@ -435,7 +497,7 @@ export default function BookingPage() {
       setSelectedShowtimeId(booking.showtimeId);
       setCinemaChoice('');
       setDateChoice('');
-      setSelectedSeats(booking.seats.map((seat) => ({ id: seat.code, price: seat.finalPrice })));
+      setSelectedSeats(booking.seats.map((seat) => ({ id: seat.code, showtimeSeatId: seat.showtimeSeatId, price: seat.finalPrice })));
       setPaymentState('idle');
       setPaymentError(`Đơn ${booking.code} đang chờ thanh toán. Có thể tiếp tục với đơn này.`);
       if (booking.movieSlug && booking.movieSlug !== movie?.slug) {
@@ -459,7 +521,7 @@ export default function BookingPage() {
 
   const handleConfirmBooking = async (event) => {
     event.preventDefault();
-    if (checkoutBusyRef.current || paymentState !== 'idle') return;
+    if (checkoutBusyRef.current || paymentState !== 'idle' || quoteState.status === 'loading') return;
     try {
       if (!pendingBooking && readCheckoutAttempt(user.id)) {
         await handleCheckOutcome();
@@ -507,6 +569,11 @@ export default function BookingPage() {
       return;
     }
 
+    if (!pendingBooking && !currentQuote) {
+      if (await loadQuote()) setPaymentError('Báo giá đã được cập nhật. Vui lòng xem lại và nhấn Thanh toán để xác nhận.');
+      return;
+    }
+
     checkoutBusyRef.current = true;
     setFormErrors({});
     setPaymentError('');
@@ -522,6 +589,7 @@ export default function BookingPage() {
           requestId: crypto.randomUUID(),
           showtimeId: activeShowtime.id,
           seatIds,
+          quoteToken: currentQuote.quoteToken,
           ...(fnbLines.length > 0 ? {
             items: fnbLines.map(({ branchProductId, comboId, quantity }) => branchProductId
               ? { branchProductId, quantity }
@@ -555,6 +623,11 @@ export default function BookingPage() {
       }
       if (!booking && writeStarted) clearCheckoutAttempt(user.id);
       setPaymentState('idle');
+      if (!booking && error?.body?.code === 'PRICE_CHANGED') {
+        await loadQuote();
+        setPaymentError('Giá vé vừa thay đổi. Vui lòng xem lại báo giá mới và nhấn Thanh toán để xác nhận.');
+        return;
+      }
       if (booking && error?.body?.code === 'BOOKING_EXPIRED') {
         checkoutBusyRef.current = false;
         expirePendingBooking(booking);
@@ -896,7 +969,7 @@ export default function BookingPage() {
                       </h2>
                       <p className="booking-step-hint">
                         Chọn tối đa {MAX_SEATS} ghế. Đồng hồ giữ ghế bắt đầu khi
-                        bạn nhấn Tiếp tục.
+                        bạn nhấn Thanh toán.
                       </p>
                     </div>
                     <span className="booking-seat-count tabular-nums">
@@ -959,14 +1032,14 @@ export default function BookingPage() {
                           className="form-input"
                           placeholder="Nhập mã ưu đãi"
                           value={promoInput}
-                          disabled={pendingBooking !== null || paymentState !== 'idle'}
+                          disabled={pendingBooking !== null || paymentState !== 'idle' || quoteState.status === 'loading'}
                           onChange={(event) => setPromoInput(event.target.value)}
                         />
                         <button
                           type="button"
                           className="btn btn-outline btn-sm"
                           onClick={handleApplyPromo}
-                          disabled={pendingBooking !== null || paymentState !== 'idle'}
+                          disabled={pendingBooking !== null || paymentState !== 'idle' || quoteState.status === 'loading'}
                         >
                           Áp dụng
                         </button>
@@ -975,8 +1048,8 @@ export default function BookingPage() {
                         {pendingBooking
                           ? 'Giá và ưu đãi đã được chốt cho đơn đang giữ.'
                           : appliedPromoCode
-                          ? `Mã ${appliedPromoCode} sẽ được hệ thống kiểm tra khi đặt vé.`
-                          : 'Mã ưu đãi được hệ thống kiểm tra khi đặt vé. Giảm giá hiển thị trên thẻ thanh toán thành công.'}
+                          ? `Mã ${appliedPromoCode} đã được kiểm tra trong báo giá hiện tại.`
+                          : 'Áp dụng mã để xem giá sau giảm trước khi thanh toán.'}
                       </p>
                     </div>
 
@@ -1114,6 +1187,8 @@ export default function BookingPage() {
             </div>
 
             <aside className="booking-summary-card" aria-label="Tóm tắt đặt vé">
+              {quoteState.status === 'loading' && <p role="status" className="summary-hint">Đang kiểm tra giá từ hệ thống…</p>}
+              {quoteState.error && <p role="alert" className="form-error">{quoteState.error}</p>}
               {pendingBooking && (
                 <div className={`hold-timer ${holdSeconds <= 60 ? 'is-warning' : ''}`}>
                   <span>Thời gian giữ ghế</span>
@@ -1155,28 +1230,36 @@ export default function BookingPage() {
                 </strong>
               </div>
 
+              {displayedPricing?.items.map((item) => {
+                const labels = item.seatIds.map((id) => selectedSeats.find((seat) => String(seat.showtimeSeatId) === id)?.id ?? id).join(', ');
+                const p = item.pricing;
+                return <div key={item.seatIds.join(',')} className="payment-section">
+                  <div className="summary-line"><span>{['COUPLE', 'SWEETBOX'].includes(item.seatType) ? `Cặp ${labels}` : `Ghế ${labels}`}</span><strong className="tabular-nums">{formatCurrency(p.finalPrice)}</strong></div>
+                  <div className="summary-line summary-line--muted"><span>Giá cơ bản</span><span className="tabular-nums">{formatCurrency(p.basePrice)}</span></div>
+                  {p.screenFormatAdjustment !== 0 && <div className="summary-line summary-line--muted"><span>Điều chỉnh định dạng</span><span className="tabular-nums">{formatCurrency(p.screenFormatAdjustment)}</span></div>}
+                  {p.seatAdjustment !== 0 && <div className="summary-line summary-line--muted"><span>Điều chỉnh vị trí</span><span className="tabular-nums">{formatCurrency(p.seatAdjustment)}</span></div>}
+                  {p.movieOrEventAdjustment !== 0 && <div className="summary-line summary-line--muted"><span>Điều chỉnh suất chiếu</span><span className="tabular-nums">{formatCurrency(p.movieOrEventAdjustment)}</span></div>}
+                  {p.discountAmount > 0 && <div className="summary-line summary-line--muted"><span>Ưu đãi</span><span className="tabular-nums">−{formatCurrency(p.discountAmount)}</span></div>}
+                  {['COUPLE', 'SWEETBOX'].includes(item.seatType) && <p className="summary-hint">Tổng giá cho cả cặp, gồm hai người.</p>}
+                </div>;
+              })}
+
               <div className="summary-line summary-line--muted">
                 <span>Tiền vé</span>
                 <span className="tabular-nums">{formatCurrency(pendingBooking?.subtotalAmount ?? totals.ticketSubtotal)}</span>
               </div>
 
-              {((pendingBooking?.fnbOrder?.totalAmount ?? 0) > 0 || fnbSubtotal > 0) && (
+              {displayedFnbSubtotal > 0 && (
                 <div className="summary-line summary-line--muted">
-                  <span>
-                    Bắp nước (
-                    {fnbLines.reduce((sum, line) => sum + line.quantity, 0)
-                      || pendingBooking?.fnbOrder?.items?.reduce((sum, item) => sum + item.quantity, 0)
-                      || 0}{' '}
-                    món)
-                  </span>
-                  <span className="tabular-nums">{formatCurrency(pendingBooking?.fnbOrder?.totalAmount ?? fnbSubtotal)}</span>
+                  <span>Bắp nước ({displayedFnbCount} món)</span>
+                  <span className="tabular-nums">{formatCurrency(displayedFnbSubtotal)}</span>
                 </div>
               )}
 
-              {pendingBooking?.discountAmount > 0 && (
+              {(pendingBooking?.discountAmount ?? currentQuote?.totalDiscount ?? 0) > 0 && (
                 <div className="summary-line summary-line--muted">
                   <span>Giảm giá</span>
-                  <span className="tabular-nums">−{formatCurrency(pendingBooking.discountAmount)}</span>
+                  <span className="tabular-nums">−{formatCurrency(pendingBooking?.discountAmount ?? currentQuote?.totalDiscount ?? 0)}</span>
                 </div>
               )}
 
@@ -1210,14 +1293,14 @@ export default function BookingPage() {
                     type="button"
                     className="btn btn-primary"
                     onClick={handleSeatContinue}
-                    disabled={selectedSeats.length === 0}
+                    disabled={selectedSeats.length === 0 || quoteState.status === 'loading'}
                   >
                     Tiếp tục
                   </button>
                 )}
 
                 {step === 2 && (
-                  <button type="button" className="btn btn-primary" onClick={handleFoodContinue}>
+                  <button type="button" className="btn btn-primary" onClick={handleFoodContinue} disabled={quoteState.status === 'loading'}>
                     Tiếp tục
                   </button>
                 )}
@@ -1233,7 +1316,7 @@ export default function BookingPage() {
                     type="submit"
                     form="booking-payment-form"
                     className="btn btn-primary"
-                    disabled={paymentState !== 'idle'}
+                    disabled={paymentState !== 'idle' || quoteState.status === 'loading'}
                   >
                     <Ticket size={18} aria-hidden="true" />
                     <span>

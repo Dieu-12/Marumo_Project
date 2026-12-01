@@ -25,16 +25,18 @@ export default function SeatMap({ seatRows, selectedSeatIds, onToggleSeat }) {
                       ? 'VIP'
                       : seat.type === 'couple'
                         ? 'Ghế đôi'
-                        : 'Ghế thường';
+                        : seat.type === 'wheelchair' ? 'Vị trí xe lăn' : seat.type === 'companion' ? 'Ghế người đi cùng' : 'Ghế thường';
+                  const priceLabel = seat.isUnavailable ? 'chưa có giá bán' : `${formatCurrency(seat.type === 'couple' ? seat.pairPrice ?? seat.price : seat.price)}${seat.type === 'couple' ? ' cho cả cặp' : ''}`;
 
                   return (
                       <button
                         key={seat.id}
                         type="button"
-                        disabled={seat.isOccupied}
+                        disabled={seat.isOccupied || seat.isUnavailable}
                         aria-pressed={isSelected}
-                        aria-label={`Ghế ${seat.id}, ${typeLabel}, ${formatCurrency(seat.price)}${seat.isOccupied ? ', đã có người đặt' : isSelected ? ', đang chọn' : ', còn trống'}`}
-                        className={`seat-btn seat-btn--${seat.type} ${isSelected ? 'is-selected' : ''} ${seat.isOccupied ? 'is-occupied' : ''}`}
+                        title={`${typeLabel}: ${priceLabel}`}
+                        aria-label={`Ghế ${seat.id}, ${typeLabel}, ${priceLabel}${seat.isOccupied ? ', đã có người đặt' : isSelected ? ', đang chọn' : ', còn trống'}`}
+                        className={`seat-btn seat-btn--${seat.type} ${isSelected ? 'is-selected' : ''} ${seat.isOccupied || seat.isUnavailable ? 'is-occupied' : ''}`}
                         onClick={() => onToggleSeat(seat)}
                       >
                         {seat.id}

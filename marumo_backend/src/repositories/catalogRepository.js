@@ -3,6 +3,7 @@ import { HttpError } from '../utils/validation.js';
 import { PUBLIC_MOVIE_STATUSES, SHOWTIME_STATUSES } from '../constants/catalog.js';
 import { validateMovieWindow } from '../utils/catalogValidation.js';
 import { bookableShowtimeSql } from './showtimeEligibility.js';
+import { readTicketPricingContext, priceTicketSelection } from './ticketPricingRepository.js';
 
 const VERSION_COLUMNS = {
   versionCode: ['version_code', sql.VarChar(50)],
@@ -25,6 +26,7 @@ const SHOWTIME_COLUMNS = {
   preparationMinutes: ['preparation_minutes', sql.SmallInt],
   cleanupMinutes: ['cleanup_minutes', sql.SmallInt],
   baseTicketPrice: ['base_ticket_price', sql.Decimal(12, 2)],
+  screeningTypeCode: ['screening_type_code', sql.VarChar(30)],
   salesOpenAt: ['sales_open_at', sql.DateTime2],
   salesCloseAt: ['sales_close_at', sql.DateTime2],
   createdByUserId: ['created_by_user_id', sql.BigInt],
@@ -285,6 +287,7 @@ const PUBLIC_SHOWTIME_SELECT = `SELECT
     s.start_at AS startAt,
     s.end_at AS endAt,
     s.base_ticket_price AS baseTicketPrice,
+    s.screening_type_code AS screeningTypeCode,
     st.status_code AS status,
     CONVERT(bit, 1) AS isBookable
   FROM dbo.showtimes s
@@ -320,6 +323,7 @@ function mapPublicShowtimeRow(row) {
     startAt: row.startAt.toISOString(),
     endAt: row.endAt.toISOString(),
     baseTicketPrice: Number(row.baseTicketPrice),
+    screeningTypeCode: row.screeningTypeCode,
     status: row.status,
     isBookable: Boolean(row.isBookable),
   };
@@ -663,7 +667,20 @@ export function createSqlMovieRepository(pool) {
           WHERE ss.showtime_id = @showtimeId
           ORDER BY COALESCE(layout_seat.row_position, 2147483647), s.row_label,
             COALESCE(layout_seat.column_position, s.seat_number), s.seat_number;`);
-  return {
+      const pricingContext = await readTicketPricingContext(() => pool.request(), showtimeId, at);
+      const prices = new Map();
+      for (const seat of pricingContext.seats) {
+        if (prices.has(seat.showtimeSeatId)) continue;
+        const members = seat.pairGroupId ? pricingContext.seats.filter((other) => other.pairGroupId === seat.pairGroupId) : [seat];
+        try {
+          const quote = priceTicketSelection(pricingContext, members.map((member) => member.showtimeSeatId), { checkAvailability: false, checkRelations: false });
+          for (const item of quote.items) for (const id of item.seatIds) prices.set(id, { price: item.pricing.finalPrice / item.seatIds.length, pricing: item.pricing, pairPrice: ['COUPLE', 'SWEETBOX'].includes(item.seatType) ? item.pricing.finalPrice : null });
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error;
+          for (const member of members) prices.set(member.showtimeSeatId, { price: null, pricingError: error.code });
+        }
+      }
+      return {
         showtime: mapPublicShowtimeRow(showtimeRow),
         seats: seatResult.recordset.map((row) => ({
           id: row.id,
@@ -674,8 +691,11 @@ export function createSqlMovieRepository(pool) {
           typeCode: row.typeCode,
           typeName: row.typeName,
           unitCount: row.unitCount,
-          price: Number(row.price),
-          status: row.status,
+          ...prices.get(row.id),
+          pairGroupId: pricingContext.seats.find((seat) => seat.showtimeSeatId === row.id)?.pairGroupId ?? null,
+          pairSeatIds: pricingContext.seats.filter((seat) => seat.pairGroupId && seat.pairGroupId === pricingContext.seats.find((item) => item.showtimeSeatId === row.id)?.pairGroupId).map((seat) => seat.showtimeSeatId),
+          requiredSeatId: pricingContext.seats.find((seat) => seat.showtimeSeatId === row.id)?.requiredSeatId ?? null,
+          status: pricingContext.seats.find((seat) => seat.showtimeSeatId === row.id)?.status ?? 'UNAVAILABLE',
           rowPosition: row.rowPosition,
           columnPosition: row.columnPosition,
         })),
@@ -776,8 +796,8 @@ export function createSqlMovieRepository(pool) {
                     WHERE u.seat_id = s.seat_id AND u.status = 'ACTIVE'
                       AND u.start_at < st.end_at AND (u.end_at IS NULL OR u.end_at > st.start_at))
                     THEN 'UNAVAILABLE' ELSE 'AVAILABLE' END,
-                  st.base_ticket_price + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END,
-                  st.base_ticket_price + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END
+                  st.base_ticket_price,
+                  st.base_ticket_price
            FROM dbo.showtimes st
            JOIN dbo.seats s ON s.auditorium_id = st.auditorium_id
            JOIN dbo.seat_types stp ON stp.seat_type_id = s.seat_type_id AND stp.is_active = 1
@@ -821,6 +841,7 @@ export function createSqlMovieRepository(pool) {
                   s.preparation_minutes AS preparationMinutes,
                   s.cleanup_minutes AS cleanupMinutes,
                   s.base_ticket_price AS baseTicketPrice,
+                  s.screening_type_code AS screeningTypeCode,
                   s.sales_open_at AS salesOpenAt,
                   s.sales_close_at AS salesCloseAt,
                   m.duration_minutes AS durationMinutes
@@ -846,6 +867,7 @@ export function createSqlMovieRepository(pool) {
         const nextCleanup = patch.cleanupMinutes ?? current.cleanupMinutes;
         const nextPrice = 'baseTicketPrice' in patch ? patch.baseTicketPrice : Number(current.baseTicketPrice);
         const nextStatus = patch.status ?? current.statusCode;
+        const nextScreeningType = patch.screeningTypeCode ?? current.screeningTypeCode;
         const nextSalesOpenAt = 'salesOpenAt' in patch ? patch.salesOpenAt : toStamp(current.salesOpenAt);
         const nextSalesCloseAt = 'salesCloseAt' in patch ? patch.salesCloseAt : toStamp(current.salesCloseAt);
 
@@ -865,7 +887,7 @@ export function createSqlMovieRepository(pool) {
         if (!statusRow.recordset[0]) throw invalidReference('Showtime status is invalid.');
         const nextStatusId = statusRow.recordset[0].status_id;
 
-        const priceChanged = nextPrice !== Number(current.baseTicketPrice);
+        const priceChanged = nextPrice !== Number(current.baseTicketPrice) || nextScreeningType !== current.screeningTypeCode;
         const cancelling = nextStatus === 'CANCELLED' && current.statusCode !== 'CANCELLED';
         const timeChanged = nextStartAt !== toStamp(current.startAt) || nextEndAt !== toStamp(current.endAt)
           || nextPrep !== current.preparationMinutes || nextCleanup !== current.cleanupMinutes;
@@ -908,6 +930,7 @@ export function createSqlMovieRepository(pool) {
           .input('preparationMinutes', sql.SmallInt, nextPrep)
           .input('cleanupMinutes', sql.SmallInt, nextCleanup)
           .input('baseTicketPrice', sql.Decimal(12, 2), nextPrice)
+          .input('screeningTypeCode', sql.VarChar(30), nextScreeningType)
           .input('salesOpenAt', sql.DateTime2, nextSalesOpenAt ? new Date(`${nextSalesOpenAt}Z`) : null)
           .input('salesCloseAt', sql.DateTime2, nextSalesCloseAt ? new Date(`${nextSalesCloseAt}Z`) : null)
           .query(`UPDATE dbo.showtimes
@@ -917,6 +940,7 @@ export function createSqlMovieRepository(pool) {
                 preparation_minutes = @preparationMinutes,
                 cleanup_minutes = @cleanupMinutes,
                 base_ticket_price = @baseTicketPrice,
+                screening_type_code = @screeningTypeCode,
                 sales_open_at = @salesOpenAt,
                 sales_close_at = @salesCloseAt,
                 updated_at = SYSUTCDATETIME()
@@ -927,8 +951,8 @@ export function createSqlMovieRepository(pool) {
             .input('showtimeId', sql.BigInt, showtimeId)
             .input('baseTicketPrice', sql.Decimal(12, 2), nextPrice)
             .query(`UPDATE ss
-              SET ss.base_price = @baseTicketPrice + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END,
-                  ss.final_price = @baseTicketPrice + CASE WHEN stp.type_code = 'PREMIUM' THEN 25000 ELSE 0 END,
+              SET ss.base_price = @baseTicketPrice,
+                  ss.final_price = @baseTicketPrice,
                   ss.updated_at = SYSUTCDATETIME()
               FROM dbo.showtime_seats ss
               JOIN dbo.seats s ON s.seat_id = ss.seat_id
@@ -978,6 +1002,7 @@ export function createSqlMovieRepository(pool) {
             preparationMinutes: current.preparationMinutes,
             cleanupMinutes: current.cleanupMinutes,
             baseTicketPrice: Number(current.baseTicketPrice),
+            screeningTypeCode: current.screeningTypeCode,
           }))
           .input('newValues', sql.NVarChar(sql.MAX), JSON.stringify({
             status: nextStatus,
@@ -986,6 +1011,7 @@ export function createSqlMovieRepository(pool) {
             preparationMinutes: nextPrep,
             cleanupMinutes: nextCleanup,
             baseTicketPrice: nextPrice,
+            screeningTypeCode: nextScreeningType,
           }))
           .query(`INSERT INTO dbo.audit_logs (user_id, branch_id, action_code, entity_type, entity_id, old_values, new_values)
             VALUES (@actorUserId, @branchId, 'SHOWTIME_UPDATE', 'showtimes', @entityId, @oldValues, @newValues);`);
